@@ -1,0 +1,1164 @@
+{
+  "actors": [
+    {
+      "color": "#6e8898",
+      "display_name": "Рассказчик",
+      "emotions": [],
+      "id": "narrator"
+    },
+    {
+      "color": "#7aa2c4",
+      "display_name": "Смотритель",
+      "emotions": [],
+      "id": "keeper"
+    },
+    {
+      "color": "#c99a6b",
+      "display_name": "Гость",
+      "emotions": [
+        "warm",
+        "neutral",
+        "thoughtful"
+      ],
+      "id": "guest"
+    },
+    {
+      "color": "#a882b5",
+      "display_name": "Судовой журнал",
+      "emotions": [],
+      "id": "journal"
+    }
+  ],
+  "commands": [
+    {
+      "description": "Сверить показания латунного барометра",
+      "id": "check_barometer",
+      "mock_outputs": [
+        {
+          "label": "Сверить барометр (штормовое предупреждение)",
+          "vars": {}
+        }
+      ]
+    },
+    {
+      "description": "Выбрать цветной светофильтр для главной линзы маяка",
+      "id": "select_lens",
+      "mock_outputs": [
+        {
+          "label": "Янтарный фильтр (amber)",
+          "vars": {
+            "beacon_lens": "amber"
+          }
+        },
+        {
+          "label": "Кобальтовый фильтр (cobalt)",
+          "vars": {
+            "beacon_lens": "cobalt"
+          }
+        },
+        {
+          "label": "Изумрудный фильтр (emerald)",
+          "vars": {
+            "beacon_lens": "emerald"
+          }
+        },
+        {
+          "label": "Молочный фильтр (ivory)",
+          "vars": {
+            "beacon_lens": "ivory"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Очистить соляной налёт со стекла маячной лампы",
+      "id": "polish_lamp",
+      "mock_outputs": [
+        {
+          "label": "Очистить на 50% (промежуточный этап)",
+          "vars": {
+            "lamp_cleaned": 50
+          }
+        },
+        {
+          "label": "Очистить на 95% (стекло чистое)",
+          "vars": {
+            "lamp_cleaned": 95
+          }
+        }
+      ]
+    },
+    {
+      "description": "Открыть найденный судовой журнал",
+      "id": "open_logbook",
+      "mock_outputs": [
+        {
+          "label": "Открыть судовой журнал",
+          "vars": {}
+        }
+      ]
+    }
+  ],
+  "episodes": [
+    {
+      "connections": [
+        {
+          "from_node": "branch_epilogue_beacon_lens",
+          "from_port": 0,
+          "to_node": "ep_lens_b1",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_beacon_lens",
+          "from_port": 1,
+          "to_node": "ep_lens_b2",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_beacon_lens",
+          "from_port": 2,
+          "to_node": "ep_lens_b3",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_beacon_lens",
+          "from_port": 3,
+          "to_node": "ep_lens_b4",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_beacon_lens",
+          "from_port": 4,
+          "to_node": "ep_lens_b4",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_log_action",
+          "from_port": 0,
+          "to_node": "ep_log_1",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_log_action",
+          "from_port": 1,
+          "to_node": "ep_log_2",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_log_action",
+          "from_port": 2,
+          "to_node": "ep_log_3",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_epilogue_log_action",
+          "from_port": 3,
+          "to_node": "ep_log_3",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_lamp_cleaned",
+          "from_port": 0,
+          "to_node": "s2_disc_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_lamp_cleaned",
+          "from_port": 1,
+          "to_node": "s2_lamp_mid",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_lamp_cleaned",
+          "from_port": 2,
+          "to_node": "cmd_polish_lamp",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_s1_lens_res_beacon_lens",
+          "from_port": 0,
+          "to_node": "s1_lens_b1",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_s1_lens_res_beacon_lens",
+          "from_port": 1,
+          "to_node": "s1_lens_b2",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_s1_lens_res_beacon_lens",
+          "from_port": 2,
+          "to_node": "s1_lens_b3",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_s1_lens_res_beacon_lens",
+          "from_port": 3,
+          "to_node": "s1_lens_b4",
+          "to_port": 0
+        },
+        {
+          "from_node": "branch_s1_lens_res_beacon_lens",
+          "from_port": 4,
+          "to_node": "s1_lens_b4",
+          "to_port": 0
+        },
+        {
+          "from_node": "cmd_check_barometer",
+          "from_port": 0,
+          "to_node": "s1_baro_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "cmd_open_logbook",
+          "from_port": 0,
+          "to_node": "s2_disc_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "cmd_polish_lamp",
+          "from_port": 0,
+          "to_node": "branch_lamp_cleaned",
+          "to_port": 0
+        },
+        {
+          "from_node": "cmd_select_lens",
+          "from_port": 0,
+          "to_node": "branch_s1_lens_res_beacon_lens",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_head_01",
+          "from_port": 0,
+          "to_node": "branch_epilogue_beacon_lens",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_lens_b1",
+          "from_port": 0,
+          "to_node": "branch_epilogue_log_action",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_lens_b2",
+          "from_port": 0,
+          "to_node": "branch_epilogue_log_action",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_lens_b3",
+          "from_port": 0,
+          "to_node": "branch_epilogue_log_action",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_lens_b4",
+          "from_port": 0,
+          "to_node": "branch_epilogue_log_action",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_log_1",
+          "from_port": 0,
+          "to_node": "end_episode",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_log_2",
+          "from_port": 0,
+          "to_node": "end_episode",
+          "to_port": 0
+        },
+        {
+          "from_node": "ep_log_3",
+          "from_port": 0,
+          "to_node": "end_episode",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_baro_01",
+          "from_port": 0,
+          "to_node": "cmd_check_barometer",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_baro_02",
+          "from_port": 0,
+          "to_node": "s1_talk_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_exit_01",
+          "from_port": 0,
+          "to_node": "s1_exit_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_exit_02",
+          "from_port": 0,
+          "to_node": "s2_lamp_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_lens_01",
+          "from_port": 0,
+          "to_node": "cmd_select_lens",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_lens_b1",
+          "from_port": 0,
+          "to_node": "s1_exit_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_lens_b2",
+          "from_port": 0,
+          "to_node": "s1_exit_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_lens_b3",
+          "from_port": 0,
+          "to_node": "s1_exit_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_lens_b4",
+          "from_port": 0,
+          "to_node": "s1_exit_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_open_01",
+          "from_port": 0,
+          "to_node": "s1_open_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_open_02",
+          "from_port": 0,
+          "to_node": "s1_open_03",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_open_03",
+          "from_port": 0,
+          "to_node": "s1_baro_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_reply",
+          "from_port": 0,
+          "to_node": "set_greeting_tone_calm",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_reply",
+          "from_port": 1,
+          "to_node": "set_greeting_tone_curious",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_reply_a_01",
+          "from_port": 0,
+          "to_node": "s1_lens_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_reply_b_01",
+          "from_port": 0,
+          "to_node": "s1_lens_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_talk_01",
+          "from_port": 0,
+          "to_node": "s1_talk_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "s1_talk_02",
+          "from_port": 0,
+          "to_node": "s1_reply",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_disc_01",
+          "from_port": 0,
+          "to_node": "cmd_open_logbook",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_disc_02",
+          "from_port": 0,
+          "to_node": "s2_disc_03",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_disc_03",
+          "from_port": 0,
+          "to_node": "s2_disc_04",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_disc_04",
+          "from_port": 0,
+          "to_node": "s2_log_choice",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_fin_01",
+          "from_port": 0,
+          "to_node": "s2_fin_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_fin_02",
+          "from_port": 0,
+          "to_node": "ep_head_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_lamp_01",
+          "from_port": 0,
+          "to_node": "s2_lamp_02",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_lamp_02",
+          "from_port": 0,
+          "to_node": "cmd_polish_lamp",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_lamp_mid",
+          "from_port": 0,
+          "to_node": "cmd_polish_lamp",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_log_choice",
+          "from_port": 0,
+          "to_node": "set_log_action_keep_in_desk",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_log_choice",
+          "from_port": 1,
+          "to_node": "set_log_action_archive_shelf",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_log_choice",
+          "from_port": 2,
+          "to_node": "set_log_action_pin_to_wall",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_log_res_1",
+          "from_port": 0,
+          "to_node": "s2_fin_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_log_res_2",
+          "from_port": 0,
+          "to_node": "s2_fin_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "s2_log_res_3",
+          "from_port": 0,
+          "to_node": "s2_fin_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "set_greeting_tone_calm",
+          "from_port": 0,
+          "to_node": "s1_reply_a_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "set_greeting_tone_curious",
+          "from_port": 0,
+          "to_node": "s1_reply_b_01",
+          "to_port": 0
+        },
+        {
+          "from_node": "set_log_action_archive_shelf",
+          "from_port": 0,
+          "to_node": "s2_log_res_2",
+          "to_port": 0
+        },
+        {
+          "from_node": "set_log_action_keep_in_desk",
+          "from_port": 0,
+          "to_node": "s2_log_res_1",
+          "to_port": 0
+        },
+        {
+          "from_node": "set_log_action_pin_to_wall",
+          "from_port": 0,
+          "to_node": "s2_log_res_3",
+          "to_port": 0
+        },
+        {
+          "from_node": "start",
+          "from_port": 0,
+          "to_node": "s1_open_01",
+          "to_port": 0
+        }
+      ],
+      "id": "episode_01",
+      "nodes": [
+        {
+          "id": "start",
+          "node_type": "START",
+          "pos_x": 60,
+          "pos_y": 60
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "s1_open_01",
+          "node_type": "SPEECH",
+          "notes": "Opening beat inside the lighthouse watch room.",
+          "pos_x": 400,
+          "pos_y": 60,
+          "text_en": "Evening mist settles over the cape. The heavy lighthouse door creaks open for a late visitor.",
+          "text_ru": "Вечерний туман опускается на мыс. В башне маяка слышен скрип тяжёлой двери — на пороге стоит поздний гость."
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s1_open_02",
+          "node_type": "SPEECH",
+          "notes": "Keeper internal thought.",
+          "pos_x": 740,
+          "pos_y": 60,
+          "text_en": "The barometer has been dropping for three hours. Good thing the backup lantern is already lit.",
+          "text_ru": "Барометр падает уже третий час. Хорошо, что я успел зажечь резервный фонарь до темноты."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "warm",
+          "id": "s1_open_03",
+          "node_type": "SPEECH",
+          "notes": "Guest enters the watch room.",
+          "pos_x": 1080,
+          "pos_y": 60,
+          "text_en": "Good evening! I moored my boat in the cove—hope I am not interrupting your watch.",
+          "text_ru": "Добрый вечер! Пришвартовал катер в бухте — надеюсь, я не помешал дежурству."
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "s1_baro_01",
+          "node_type": "SPEECH",
+          "notes": "Trigger barometer check.",
+          "pos_x": 1420,
+          "pos_y": 60,
+          "text_en": "The brass barometer needle ticks quietly on the wall. Worth checking the pressure.",
+          "text_ru": "На стене тихо постукивает стрелка латунного барометра. Стоит сверить давление."
+        },
+        {
+          "command_id": "check_barometer",
+          "id": "cmd_check_barometer",
+          "node_type": "COMMAND",
+          "payload_json": "{\"device\": \"barometer_01\"}",
+          "pos_x": 1760,
+          "pos_y": 60,
+          "wait_for_result": true
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s1_baro_02",
+          "node_type": "SPEECH",
+          "notes": "Keeper notes the weather.",
+          "pos_x": 2100,
+          "pos_y": 60,
+          "text_en": "The needle fell below normal. It will be a rough night, so the beam needs to stay clear.",
+          "text_ru": "Стрелка ушла ниже нормы. Ночь будет беспокойной, а значит, свет нужен ровный и заметный издалека."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "neutral",
+          "id": "s1_talk_01",
+          "node_type": "SPEECH",
+          "notes": "Guest describes the approach.",
+          "pos_x": 2440,
+          "pos_y": 60,
+          "text_en": "The cove is calm, yet swells are already building off the cape. I had to steer by compass.",
+          "text_ru": "В бухте спокойно, но на подходе к мысу волна уже поднимается. Пришлось идти по компасу."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "thoughtful",
+          "id": "s1_talk_02",
+          "node_type": "SPEECH",
+          "notes": "Mood beat before reply choice.",
+          "pos_x": 2780,
+          "pos_y": 60,
+          "text_en": "Strange—almost no lights on the water tonight. Feels like this lighthouse is the only landmark left.",
+          "text_ru": "Странно: в море сегодня почти нет огней. Иногда кажется, что этот маяк остался единственным ориентиром."
+        },
+        {
+          "choices": [
+            {
+              "condition": "",
+              "id": "s1_reply_opt_a",
+              "text_en": "It is quiet here, yet the beam carries ten miles.",
+              "text_ru": "«Здесь тихо, но свет виден за десять миль.»"
+            },
+            {
+              "condition": "",
+              "id": "s1_reply_opt_b",
+              "text_en": "Where were you heading before the fog rolled in?",
+              "text_ru": "«А куда вы держали путь до тумана?»"
+            }
+          ],
+          "id": "s1_reply",
+          "node_type": "CHOICE",
+          "pos_x": 3120,
+          "pos_y": 60
+        },
+        {
+          "id": "set_greeting_tone_calm",
+          "node_type": "SET_VAR",
+          "op": "=",
+          "pos_x": 3460,
+          "pos_y": 60,
+          "value": "calm",
+          "var_id": "greeting_tone"
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s1_reply_a_01",
+          "node_type": "SPEECH",
+          "notes": "Calm reassurance.",
+          "pos_x": 3800,
+          "pos_y": 60,
+          "text_en": "As long as the lens is clean and the gears hold, no vessel passes the cape blind.",
+          "text_ru": "Пока линза чистая и механизм настроен, никто не пройдёт мимо мыса вслепую."
+        },
+        {
+          "id": "set_greeting_tone_curious",
+          "node_type": "SET_VAR",
+          "op": "=",
+          "pos_x": 3460,
+          "pos_y": 290,
+          "value": "curious",
+          "var_id": "greeting_tone"
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s1_reply_b_01",
+          "node_type": "SPEECH",
+          "notes": "Curious question.",
+          "pos_x": 3800,
+          "pos_y": 290,
+          "text_en": "Few boats enter the north cove in this weather—waiting out the gale, or carrying mail?",
+          "text_ru": "Редко кто подходит к северной бухте в такую погоду — вы ищете переждать шторм или везёте почту?"
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "thoughtful",
+          "id": "s1_lens_01",
+          "node_type": "SPEECH",
+          "notes": "Setup for 4-way lens command.",
+          "pos_x": 4140,
+          "pos_y": 60,
+          "text_en": "Just waiting out the night. By the way, you have four spare filters—which works best in fog?",
+          "text_ru": "Просто пережду ночь. Кстати, у вас на полке четыре запасных фильтра — какой лучше поставить в туман?"
+        },
+        {
+          "command_id": "select_lens",
+          "id": "cmd_select_lens",
+          "node_type": "COMMAND",
+          "payload_json": "{\"lenses\": [\"amber\", \"cobalt\", \"emerald\", \"ivory\"]}",
+          "pos_x": 4480,
+          "pos_y": 60,
+          "wait_for_result": true
+        },
+        {
+          "branches": [
+            {
+              "condition": "beacon_lens == amber",
+              "label": "amber"
+            },
+            {
+              "condition": "beacon_lens == cobalt",
+              "label": "cobalt"
+            },
+            {
+              "condition": "beacon_lens == emerald",
+              "label": "emerald"
+            },
+            {
+              "condition": "beacon_lens == ivory",
+              "label": "ivory"
+            }
+          ],
+          "id": "branch_s1_lens_res_beacon_lens",
+          "node_type": "BRANCH",
+          "pos_x": 4820,
+          "pos_y": 60
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "warm",
+          "id": "s1_lens_b1",
+          "node_type": "SPEECH",
+          "notes": "Reaction to amber lens.",
+          "pos_x": 5160,
+          "pos_y": 60,
+          "text_en": "A warm amber beam! They say it cuts through thick sea fog better than anything.",
+          "text_ru": "Тёплый янтарный луч! Говорят, именно он лучше всего пробивает густой морской туман."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "thoughtful",
+          "id": "s1_lens_b2",
+          "node_type": "SPEECH",
+          "notes": "Reaction to cobalt lens.",
+          "pos_x": 5160,
+          "pos_y": 290,
+          "text_en": "Cobalt looks crisp and cool—nobody could ever mistake that signal on the horizon.",
+          "text_ru": "Кобальтовый оттенок выглядит строго и холодно — такой сигнал точно ни с чем не спутаешь."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "warm",
+          "id": "s1_lens_b3",
+          "node_type": "SPEECH",
+          "notes": "Reaction to emerald lens.",
+          "pos_x": 5160,
+          "pos_y": 520,
+          "text_en": "Emerald reminds me of old harbor lights. A calm and unexpected choice.",
+          "text_ru": "Изумрудный свет напоминает старые портовые огни. Спокойный и неожиданный выбор."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "neutral",
+          "id": "s1_lens_b4",
+          "node_type": "SPEECH",
+          "notes": "Reaction to ivory lens.",
+          "pos_x": 5160,
+          "pos_y": 750,
+          "text_en": "Pure ivory light without tint—a classic proven by dozens of winters.",
+          "text_ru": "Чистый белый свет без примесей — классика, проверенная десятками зим."
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s1_exit_01",
+          "node_type": "SPEECH",
+          "notes": "Keeper closes Act 1.",
+          "pos_x": 5500,
+          "pos_y": 60,
+          "text_en": "The filter is locked in. Make yourself comfortable downstairs while I check the main lamp.",
+          "text_ru": "Фильтр закреплён. Располагайтесь внизу у печи, а я поднимусь проверить главную лампу."
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "warm",
+          "id": "s1_exit_02",
+          "node_type": "SPEECH",
+          "notes": "Guest leaves the watch room.",
+          "pos_x": 5840,
+          "pos_y": 60,
+          "text_en": "Thank you for the shelter. See you at dawn once the fog lifts!",
+          "text_ru": "Спасибо за приют. Увидимся на рассвете, когда туман рассеется!"
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "s2_lamp_01",
+          "node_type": "SPEECH",
+          "notes": "Start of Act 2.",
+          "pos_x": 6180,
+          "pos_y": 60,
+          "text_en": "Only the wind is heard on the upper deck. Salt crust coats the lantern glass.",
+          "text_ru": "На верхнем ярусе башни слышен только ветер. Стекло фонаря покрыто плотным соляным налётом."
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_lamp_02",
+          "node_type": "SPEECH",
+          "notes": "Keeper prepares to polish.",
+          "pos_x": 6520,
+          "pos_y": 60,
+          "text_en": "If I do not polish the glass now, the beam will lose half its reach. Time for the cloth.",
+          "text_ru": "Если не отполировать стекло сейчас, луч потеряет половину яркости. Возьму мягкую ткань."
+        },
+        {
+          "command_id": "polish_lamp",
+          "id": "cmd_polish_lamp",
+          "node_type": "COMMAND",
+          "payload_json": "{\"target_percent\": 92}",
+          "pos_x": 6860,
+          "pos_y": 60,
+          "wait_for_result": true
+        },
+        {
+          "branches": [
+            {
+              "condition": "lamp_cleaned >= 92",
+              "label": "lamp_cleaned >= 92"
+            },
+            {
+              "condition": "lamp_cleaned >= 50",
+              "label": "lamp_cleaned >= 50"
+            }
+          ],
+          "id": "branch_lamp_cleaned",
+          "node_type": "BRANCH",
+          "pos_x": 7200,
+          "pos_y": 60
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "s2_disc_01",
+          "node_type": "SPEECH",
+          "notes": "Discovery beat at >=92%.",
+          "pos_x": 7540,
+          "pos_y": 60,
+          "text_en": "The glass shines clear. A weathered logbook from years past slides out from under the brass rim.",
+          "text_ru": "Стекло сияет чистотой. Из-под медного обода выскальзывает потрёпанный судовой журнал прошлых лет."
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_lamp_mid",
+          "node_type": "SPEECH",
+          "notes": "Mid-cleaning beat at 50%.",
+          "pos_x": 7540,
+          "pos_y": 290,
+          "text_en": "Half the salt crust is gone. A reflection shows the corner of an old notebook under the frame.",
+          "text_ru": "Половина налёта сошла. В отражении стекла мелькнул край старой тетради под рамой."
+        },
+        {
+          "command_id": "open_logbook",
+          "id": "cmd_open_logbook",
+          "node_type": "COMMAND",
+          "payload_json": "{\"item_id\": \"logbook_1998\"}",
+          "pos_x": 7880,
+          "pos_y": 60,
+          "wait_for_result": true
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_disc_02",
+          "node_type": "SPEECH",
+          "notes": "Keeper inspects the logbook.",
+          "pos_x": 8220,
+          "pos_y": 60,
+          "text_en": "The previous keeper's handwriting... On the last page there is a neat, brief note.",
+          "text_ru": "Почерк прежнего смотрителя… На последней странице аккуратно выведена короткая запись."
+        },
+        {
+          "actor_id": "journal",
+          "emotion": "",
+          "id": "s2_disc_03",
+          "node_type": "SPEECH",
+          "notes": "Text inside the journal.",
+          "pos_x": 8560,
+          "pos_y": 60,
+          "text_en": "If you hold this logbook, the light still burns. Look for the next mark on the old bay chart.",
+          "text_ru": "«Если ты держишь эту тетрадь — маяк всё ещё светит. Следующую отметку ищи на старой карте залива.»"
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_disc_04",
+          "node_type": "SPEECH",
+          "notes": "Decision setup.",
+          "pos_x": 8900,
+          "pos_y": 60,
+          "text_en": "Ten years this note waited right beneath the lamp. Time to decide where it belongs now.",
+          "text_ru": "Десять лет эта запись пролежала прямо под лампой. Нужно решить, где ей место теперь."
+        },
+        {
+          "choices": [
+            {
+              "condition": "",
+              "id": "s2_log_opt_1",
+              "text_en": "Keep the logbook in the watch desk",
+              "text_ru": "Оставить журнал в столе смотрителя"
+            },
+            {
+              "condition": "",
+              "id": "s2_log_opt_2",
+              "text_en": "Store it in the tower archive cabinet",
+              "text_ru": "Убрать в архивный шкаф башни"
+            },
+            {
+              "condition": "",
+              "id": "s2_log_opt_3",
+              "text_en": "Pin the page beside the bay chart",
+              "text_ru": "Закрепить рядом с картой залива"
+            }
+          ],
+          "id": "s2_log_choice",
+          "node_type": "CHOICE",
+          "pos_x": 9240,
+          "pos_y": 60
+        },
+        {
+          "id": "set_log_action_keep_in_desk",
+          "node_type": "SET_VAR",
+          "op": "=",
+          "pos_x": 9580,
+          "pos_y": 290,
+          "value": "keep_in_desk",
+          "var_id": "log_action"
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_log_res_1",
+          "node_type": "SPEECH",
+          "notes": "Keep in desk outcome.",
+          "pos_x": 9920,
+          "pos_y": 290,
+          "text_en": "Let it stay in the desk drawer, close at hand during every night watch.",
+          "text_ru": "Пусть лежит в ящике стола — под рукой на каждом ночном дежурстве."
+        },
+        {
+          "id": "set_log_action_archive_shelf",
+          "node_type": "SET_VAR",
+          "op": "=",
+          "pos_x": 9580,
+          "pos_y": 60,
+          "value": "archive_shelf",
+          "var_id": "log_action"
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_log_res_2",
+          "node_type": "SPEECH",
+          "notes": "Archive shelf outcome.",
+          "pos_x": 9920,
+          "pos_y": 60,
+          "text_en": "I will place it in the dry archive cabinet so salt air can never touch the ink again.",
+          "text_ru": "Уберу в сухой архивный шкаф, чтобы соль и сырость больше не тронули чернила."
+        },
+        {
+          "id": "set_log_action_pin_to_wall",
+          "node_type": "SET_VAR",
+          "op": "=",
+          "pos_x": 9580,
+          "pos_y": 520,
+          "value": "pin_to_wall",
+          "var_id": "log_action"
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_log_res_3",
+          "node_type": "SPEECH",
+          "notes": "Pin to wall outcome.",
+          "pos_x": 9920,
+          "pos_y": 520,
+          "text_en": "I will pin it beside the bay chart and inspect the marked coordinate at first light.",
+          "text_ru": "Закреплю прямо у карты залива — утром сразу проверю отмеченную точку."
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "s2_fin_01",
+          "node_type": "SPEECH",
+          "notes": "Evening transition.",
+          "pos_x": 10260,
+          "pos_y": 60,
+          "text_en": "A steady beam sweeps over dark water. Beyond the glass, the wind gradually eases.",
+          "text_ru": "Ровный луч скользит над чёрной водой. За окном постепенно стихает ветер."
+        },
+        {
+          "actor_id": "keeper",
+          "emotion": "",
+          "id": "s2_fin_02",
+          "node_type": "SPEECH",
+          "notes": "Episode cliffhanger.",
+          "pos_x": 10600,
+          "pos_y": 60,
+          "text_en": "A few hours left until dawn. I wonder what other marks are hidden on the old bay chart.",
+          "text_ru": "До рассвета ещё несколько часов. Интересно, какие ещё отметки скрывает старая карта залива?"
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "ep_head_01",
+          "node_type": "SPEECH",
+          "notes": "Epilogue header.",
+          "pos_x": 10940,
+          "pos_y": 60,
+          "text_en": "At dawn...",
+          "text_ru": "На рассвете…"
+        },
+        {
+          "branches": [
+            {
+              "condition": "beacon_lens == amber",
+              "label": "amber"
+            },
+            {
+              "condition": "beacon_lens == cobalt",
+              "label": "cobalt"
+            },
+            {
+              "condition": "beacon_lens == emerald",
+              "label": "emerald"
+            },
+            {
+              "condition": "beacon_lens == ivory",
+              "label": "ivory"
+            }
+          ],
+          "id": "branch_epilogue_beacon_lens",
+          "node_type": "BRANCH",
+          "pos_x": 11280,
+          "pos_y": 60
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "warm",
+          "id": "ep_lens_b1",
+          "node_type": "SPEECH",
+          "notes": "Amber lens epilogue.",
+          "pos_x": 11620,
+          "pos_y": 60,
+          "text_en": "The amber beam cut right through the thickest fog bank. A flawless choice!",
+          "text_ru": "«Янтарный луч было видно даже сквозь самую густую полосу тумана. Безупречный выбор!»"
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "thoughtful",
+          "id": "ep_lens_b2",
+          "node_type": "SPEECH",
+          "notes": "Cobalt lens epilogue.",
+          "pos_x": 11620,
+          "pos_y": 290,
+          "text_en": "The cobalt light reflected off the waves like a beacon from another era.",
+          "text_ru": "«Кобальтовый свет отражался от волн как маячок из другой эпохи. Его заметили с берега.»"
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "warm",
+          "id": "ep_lens_b3",
+          "node_type": "SPEECH",
+          "notes": "Emerald lens epilogue.",
+          "pos_x": 11620,
+          "pos_y": 520,
+          "text_en": "The emerald light gave the cove a remarkable warmth, like an old harbor waking up.",
+          "text_ru": "«Изумрудный огонь придал бухте удивительный уют. Будто старый порт снова ожил.»"
+        },
+        {
+          "actor_id": "guest",
+          "emotion": "neutral",
+          "id": "ep_lens_b4",
+          "node_type": "SPEECH",
+          "notes": "Ivory lens epilogue.",
+          "pos_x": 11620,
+          "pos_y": 750,
+          "text_en": "Pure ivory light held the horizon steady all night without a flicker.",
+          "text_ru": "«Чистый белый свет держал горизонт всю ночь без единого сбоя.»"
+        },
+        {
+          "branches": [
+            {
+              "condition": "log_action == keep_in_desk",
+              "label": "keep_in_desk"
+            },
+            {
+              "condition": "log_action == archive_shelf",
+              "label": "archive_shelf"
+            },
+            {
+              "condition": "log_action == pin_to_wall",
+              "label": "pin_to_wall"
+            }
+          ],
+          "id": "branch_epilogue_log_action",
+          "node_type": "BRANCH",
+          "pos_x": 11960,
+          "pos_y": 60
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "ep_log_1",
+          "node_type": "SPEECH",
+          "notes": "Desk trace.",
+          "pos_x": 12300,
+          "pos_y": 60,
+          "text_en": "The logbook rests in the desk beside tonight's watch entry.",
+          "text_ru": "Судовой журнал занял место в столе — рядом с сегодняшней записью дежурства."
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "ep_log_2",
+          "node_type": "SPEECH",
+          "notes": "Archive trace.",
+          "pos_x": 12300,
+          "pos_y": 290,
+          "text_en": "The logbook now sits safely in the archive cabinet among the cape's old chronicles.",
+          "text_ru": "Судовой журнал бережно хранится в архивном шкафу вместе со старыми хрониками мыса."
+        },
+        {
+          "actor_id": "narrator",
+          "emotion": "",
+          "id": "ep_log_3",
+          "node_type": "SPEECH",
+          "notes": "Wall trace.",
+          "pos_x": 12300,
+          "pos_y": 520,
+          "text_en": "The clue page hangs on the bay chart, pointing the course for tomorrow morning.",
+          "text_ru": "Лист с подсказкой закреплён на карте залива, указывая курс на следующее утро."
+        },
+        {
+          "id": "end_episode",
+          "next_episode_id": "",
+          "node_type": "END",
+          "pos_x": 12640,
+          "pos_y": 60
+        }
+      ],
+      "title": "Эпизод 1"
+    }
+  ],
+  "project_name": "Cape Lighthouse",
+  "schema_version": 1,
+  "variables": [
+    {
+      "default_value": "",
+      "id": "greeting_tone",
+      "var_type": "string"
+    },
+    {
+      "default_value": "",
+      "id": "beacon_lens",
+      "var_type": "string"
+    },
+    {
+      "default_value": "0",
+      "id": "lamp_cleaned",
+      "var_type": "int"
+    },
+    {
+      "default_value": "",
+      "id": "log_action",
+      "var_type": "string"
+    }
+  ]
+}
