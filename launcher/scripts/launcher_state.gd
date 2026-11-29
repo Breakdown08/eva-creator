@@ -8,17 +8,44 @@ var channel: String = LauncherConfig.CHANNEL_STABLE
 var close_on_launch: bool = true
 var current: InstalledVersion = null
 var previous: InstalledVersion = null
+## True when the state comes from a valid file or was produced by this session (install,
+## rollback). Version directories are pruned only for a trusted state with a current version.
+var trusted: bool = false
+## state.json existed but neither it nor state.json.bak could be parsed.
+var load_failed: bool = false
 
 
+static func backup_path(path: String) -> String:
+	return path + ".bak"
+
+
+## Loads state.json, falling back to state.json.bak. Never throws away information silently:
+## a broken file yields an untrusted empty state with `load_failed` set.
 static func load_from(path: String) -> LauncherState:
-	var state: LauncherState = LauncherState.new()
+	var primary: LauncherState = _parse_file(path)
+	if primary != null:
+		primary.trusted = true
+		return primary
+	var exists: bool = FileAccess.file_exists(path)
+	if exists:
+		push_warning("Launcher state is corrupted: %s" % path)
+	var backup: LauncherState = _parse_file(backup_path(path))
+	if backup != null:
+		backup.trusted = true
+		return backup
+	var fresh: LauncherState = LauncherState.new()
+	fresh.load_failed = exists
+	return fresh
+
+
+static func _parse_file(path: String) -> LauncherState:
 	if not FileAccess.file_exists(path):
-		return state
+		return null
 	var data: Variant = LauncherJson.parse(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY:
-		push_warning("Launcher state is corrupted, starting fresh: %s" % path)
-		return state
+		return null
 	var dict: Dictionary = data
+	var state: LauncherState = LauncherState.new()
 	var stored_channel: String = LauncherJson.get_str(
 		dict,
 		"channel",
@@ -41,6 +68,10 @@ static func load_from(path: String) -> LauncherState:
 	return state
 
 
+func can_prune() -> bool:
+	return trusted and current != null
+
+
 func to_dict() -> Dictionary:
 	return {
 		"schema_version": SCHEMA_VERSION,
@@ -51,6 +82,8 @@ func to_dict() -> Dictionary:
 	}
 
 
+## Atomic write: state.json.tmp is written and re-read, the previous valid state.json is kept
+## as state.json.bak, then the temp file replaces state.json.
 func save_to(path: String) -> Error:
 	var tmp_path: String = path + ".tmp"
 	var file: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
@@ -58,8 +91,10 @@ func save_to(path: String) -> Error:
 		return FileAccess.get_open_error()
 	var stored: bool = file.store_string(JSON.stringify(to_dict(), "\t", false) + "\n")
 	file.close()
-	if not stored:
+	if not stored or _parse_file(tmp_path) == null:
 		return ERR_FILE_CANT_WRITE
+	if _parse_file(path) != null and DirAccess.copy_absolute(path, backup_path(path)) != OK:
+		push_warning("Could not back up launcher state: %s" % path)
 	return DirAccess.rename_absolute(tmp_path, path)
 
 
@@ -74,6 +109,7 @@ func record_install(entry: InstalledVersion) -> PackedStringArray:
 	elif previous != null and previous.tag == entry.tag:
 		previous = null
 	current = entry
+	trusted = true
 	return removed
 
 
@@ -88,6 +124,7 @@ func rollback() -> bool:
 	var newer: InstalledVersion = current
 	current = previous
 	previous = newer
+	trusted = true
 	return true
 
 

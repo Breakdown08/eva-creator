@@ -114,7 +114,7 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 		return InstallOutcome.failed("Для файла %s нет контрольной суммы." % asset)
 
 	var download_dir: String = versions_dir().path_join(LauncherConfig.DOWNLOAD_DIR)
-	if not LauncherFs.remove_recursive(download_dir) or not LauncherFs.ensure_dir(download_dir):
+	if not _remove(download_dir) or not LauncherFs.ensure_dir(download_dir):
 		return InstallOutcome.failed("Не удалось подготовить папку загрузки.")
 	var downloaded: String = download_dir.path_join(asset)
 	_asset_label = "Загрузка %s" % asset
@@ -127,12 +127,12 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 	_asset_label = ""
 	http_error = LauncherLogic.describe_http_error(file_response, Time.get_unix_time_from_system())
 	if not http_error.is_empty():
-		var _cleaned: bool = LauncherFs.remove_recursive(download_dir)
+		var _cleaned: bool = _remove(download_dir)
 		return InstallOutcome.failed(http_error)
 
 	_emit(0.92, "Проверка контрольной суммы…")
 	if not LauncherLogic.verify_sha256(downloaded, expected):
-		var _removed: bool = LauncherFs.remove_recursive(download_dir)
+		var _removed: bool = _remove(download_dir)
 		return InstallOutcome.failed(
 			"Загруженный файл повреждён (SHA256 не совпадает) и удалён. Попробуйте ещё раз.",
 		)
@@ -140,18 +140,15 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 	_emit(0.95, "Установка…")
 	var staging: String = versions_dir().path_join(LauncherConfig.STAGING_PREFIX + release.tag)
 	var placed: InstallOutcome = _place(kind, downloaded, staging)
-	var _tmp_cleaned: bool = LauncherFs.remove_recursive(download_dir)
+	var _tmp_cleaned: bool = _remove(download_dir)
 	if not placed.ok:
-		var _staging_cleaned: bool = LauncherFs.remove_recursive(staging)
+		var _staging_cleaned: bool = _remove(staging)
 		return placed
 
-	var final_dir: String = version_dir(release.tag)
-	if (
-		not LauncherFs.remove_recursive(final_dir)
-		or DirAccess.rename_absolute(staging, final_dir) != OK
-	):
-		var _failed_cleanup: bool = LauncherFs.remove_recursive(staging)
-		return InstallOutcome.failed("Не удалось сохранить версию на диск.")
+	var swap_error: String = _swap_in(staging, version_dir(release.tag))
+	if not swap_error.is_empty():
+		var _failed_cleanup: bool = _remove(staging)
+		return InstallOutcome.failed(swap_error)
 
 	var entry: InstalledVersion = InstalledVersion.create(
 		release.tag,
@@ -174,22 +171,72 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 	return outcome
 
 
-## Removes version directories not referenced by the state (keeps current + previous).
-## With `include_temp` also drops leftovers of interrupted installs (.download, .staging-*).
-func prune_versions(state: LauncherState, include_temp: bool = false) -> void:
+## Removes leftovers of interrupted installs (.download, .staging-*, .old-*) and, only for a
+## trusted state, version directories it no longer references (keeps current + previous).
+## A failed removal (e.g. a file locked by a running editor on Windows) is retried next start.
+func prune_versions(state: LauncherState) -> void:
 	var root: String = versions_dir()
 	if not DirAccess.dir_exists_absolute(root):
 		return
-	if include_temp:
-		for dir_name: String in LauncherFs.list_dirs(root):
-			if (
-				dir_name.begins_with(".")
-				and not LauncherFs.remove_recursive(root.path_join(dir_name))
-			):
-				push_warning("Could not remove temporary directory: %s" % dir_name)
+	for dir_name: String in LauncherFs.list_dirs(root):
+		if dir_name.begins_with(".") and not _remove(root.path_join(dir_name)):
+			push_warning("Could not remove temporary directory: %s" % dir_name)
+	if not state.can_prune():
+		return
 	for tag: String in LauncherLogic.stale_version_dirs(LauncherFs.list_dirs(root), state):
-		if not LauncherFs.remove_recursive(root.path_join(tag)):
+		if not _remove(root.path_join(tag)):
 			push_warning("Could not remove old version directory: %s" % tag)
+
+
+## Rebuilds current/previous from user://versions/ when the state lost them (corrupted or
+## deleted state.json). Valid directories are never deleted here. Returns true if recovered.
+func recover_state(state: LauncherState) -> bool:
+	if state.current != null:
+		return false
+	var found: Array[InstalledVersion] = []
+	for tag: String in LauncherFs.list_dirs(versions_dir()):
+		if tag.begins_with(".") or not LauncherLogic.is_safe_relative_path(tag):
+			continue
+		var entry: InstalledVersion = detect_install(tag)
+		if entry != null:
+			found.append(entry)
+	if found.is_empty():
+		return false
+	found.sort_custom(
+		func(a: InstalledVersion, b: InstalledVersion) -> bool:
+			return LauncherLogic.compare_versions(a.tag, b.tag) > 0,
+	)
+	state.current = found[0]
+	state.previous = found[1] if found.size() > 1 else null
+	state.trusted = false
+	return true
+
+
+## Recognises an installed version directory: runner + eva-creator.pck, or a full build.
+func detect_install(tag: String) -> InstalledVersion:
+	var dir: String = version_dir(tag)
+	if LauncherFs.is_link(ProjectSettings.globalize_path(dir)):
+		return null
+	var runner: String = LauncherLogic.runner_binary_name(runner_source)
+	var runner_path: String = dir.path_join(runner)
+	if (
+		FileAccess.file_exists(runner_path)
+		and FileAccess.file_exists(LauncherLogic.runner_pck_path(runner_path))
+	):
+		return InstalledVersion.create(
+			tag,
+			tag.trim_prefix("v"),
+			LauncherConfig.KIND_PCK,
+			runner,
+			"",
+		)
+	var binary: String = LauncherFs.find_binary(dir, platform)
+	if (
+		binary.is_empty()
+		or not FileAccess.file_exists(LauncherLogic.runner_pck_path(dir.path_join(binary)))
+	):
+		return null
+	return InstalledVersion.create(tag, tag.trim_prefix("v"), LauncherConfig.KIND_FULL, binary, "")
 
 
 func cancel() -> void:
@@ -198,7 +245,7 @@ func cancel() -> void:
 
 
 func _place(kind: String, downloaded: String, staging: String) -> InstallOutcome:
-	if not LauncherFs.remove_recursive(staging) or not LauncherFs.ensure_dir(staging):
+	if not _remove(staging) or not LauncherFs.ensure_dir(staging):
 		return InstallOutcome.failed("Не удалось подготовить папку установки.")
 	var outcome: InstallOutcome = InstallOutcome.new()
 	outcome.entry = InstalledVersion.new()
@@ -225,6 +272,33 @@ func _place(kind: String, downloaded: String, staging: String) -> InstallOutcome
 	outcome.entry.launch_file = binary
 	outcome.ok = true
 	return outcome
+
+
+func _remove(path: String) -> bool:
+	return LauncherFs.remove_tree(path, base_dir)
+
+
+## Moves the verified staging directory into place. An existing directory of the same version is
+## first renamed aside (fails cleanly if a running editor locks it on Windows) and deleted only
+## after the swap; if that delete fails, prune_versions() retries on the next start.
+func _swap_in(staging: String, final_dir: String) -> String:
+	var aside: String = ""
+	if (
+		DirAccess.dir_exists_absolute(final_dir)
+		or LauncherFs.is_link(ProjectSettings.globalize_path(final_dir))
+	):
+		aside = versions_dir().path_join(
+			".old-%s-%d" % [final_dir.get_file(), Time.get_ticks_usec()]
+		)
+		if DirAccess.rename_absolute(final_dir, aside) != OK:
+			return "Эта версия сейчас используется. Закройте редактор и повторите установку."
+	if DirAccess.rename_absolute(staging, final_dir) != OK:
+		if not aside.is_empty() and DirAccess.rename_absolute(aside, final_dir) != OK:
+			push_warning("Could not restore %s" % final_dir)
+		return "Не удалось сохранить версию на диск."
+	if not aside.is_empty() and not _remove(aside):
+		push_warning("Old copy will be removed on next start: %s" % aside)
+	return ""
 
 
 func _make_executable(path: String) -> bool:
