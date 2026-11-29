@@ -13,6 +13,7 @@ config_version=5
 config/name="Eva Creator"
 run/main_scene="res://scenes/editor_main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://assets/icon/eva-creator-128.png"
 
 [debug]
 

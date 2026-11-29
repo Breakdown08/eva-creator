@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Eva Creator icon, 16-48 px variant: thicker branches, larger nodes and gaps. -->
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="#1A0F4A"/>
+  <g fill="none" stroke="#FF6F5E" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M196 340 C226 342 250 322 272 300"/>
+    <path d="M272 300 C300 268 318 170 378 170"/>
+    <path d="M272 300 C296 282 324 272 388 272"/>
+    <path d="M272 300 C304 290 324 374 372 374"/>
+  </g>
+  <g fill="#FBF3E4">
+    <circle cx="408" cy="170" r="40"/>
+    <circle cx="418" cy="272" r="40"/>
+    <circle cx="402" cy="374" r="40"/>
+  </g>
+  <g transform="translate(196 340) rotate(-22) scale(0.92)">
+    <path fill="#FBF3E4" d="M0 0 C14 -34 44 -74 46 -116 L42 -148 L-42 -148 L-46 -116 C-44 -74 -14 -34 0 0 Z"/>
+    <path stroke="#1A0F4A" stroke-width="16" stroke-linecap="round" d="M0 -16 L0 -82"/>
+    <circle fill="#1A0F4A" cx="0" cy="-94" r="22"/>
+    <rect fill="#FF6F5E" x="-52" y="-198" width="104" height="34" rx="14"/>
+    <path fill="#FBF3E4" d="M-46 -214 L-46 -276 Q-46 -300 -22 -300 L22 -300 Q46 -300 46 -276 L46 -214 Z"/>
+  </g>
+</svg>

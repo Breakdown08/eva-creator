@@ -2,4 +2,6 @@
 
 Eva Creator uses only built-in Godot 4.7 engine controls, `ThemeDB.fallback_font`, and original code/samples authored under the MIT License (`LICENSE`).
 
-No third-party assets or external addons are bundled in v0.1.
+The application icon (`assets/icon/*.svg` and the PNGs rendered from it, including `launcher/assets/icons/`) is original work, MIT License.
+
+No third-party assets or external addons are bundled.
