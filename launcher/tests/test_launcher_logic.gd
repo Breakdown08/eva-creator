@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_state_backup()
 	_test_state_recovery()
 	_test_safe_delete()
+	_test_atomic_swap()
 	_test_archive_links()
 	_test_labels()
 	_test_markdown()
@@ -565,6 +566,48 @@ func _test_state_recovery() -> void:
 		"",
 	)
 	_expect(not launch.error.is_empty(), "recovery: broken state alone cannot launch")
+	installer.free()
+
+
+## Reinstalling a version swaps directories atomically; a locked old directory (running editor on
+## Windows, simulated with a read-only parent) leaves the installed version untouched.
+func _test_atomic_swap() -> void:
+	var installer: LauncherInstaller = LauncherInstaller.new()
+	installer.base_dir = _tmp.path_join("swap")
+	var final_dir: String = installer.version_dir("v0.2.0")
+	var staging: String = installer.versions_dir().path_join(".staging-v0.2.0")
+	_expect(
+		LauncherFs.write_bytes(final_dir.path_join("old.txt"), PackedByteArray([1])),
+		"swap: old install",
+	)
+	_expect(
+		LauncherFs.write_bytes(staging.path_join("new.txt"), PackedByteArray([2])),
+		"swap: staging",
+	)
+	_expect(installer._swap_in(staging, final_dir).is_empty(), "swap: reinstall succeeds")
+	_expect(FileAccess.file_exists(final_dir.path_join("new.txt")), "swap: new files in place")
+	_expect(not FileAccess.file_exists(final_dir.path_join("old.txt")), "swap: old files gone")
+	_expect(
+		LauncherFs.list_dirs(installer.versions_dir()) == PackedStringArray(["v0.2.0"]),
+		"swap: no leftovers",
+	)
+	if OS.get_name() == "Linux":
+		var versions_abs: String = ProjectSettings.globalize_path(installer.versions_dir())
+		_expect(
+			LauncherFs.write_bytes(staging.path_join("newer.txt"), PackedByteArray([3])),
+			"swap: second staging",
+		)
+		_expect(FileAccess.set_unix_permissions(versions_abs, 365) == OK, "swap: lock versions dir")
+		var locked: String = installer._swap_in(staging, final_dir)
+		_expect(
+			FileAccess.set_unix_permissions(versions_abs, 493) == OK,
+			"swap: unlock versions dir",
+		)
+		_expect(locked.contains("Закройте редактор"), "swap: locked install reported (%s)" % locked)
+		_expect(
+			FileAccess.file_exists(final_dir.path_join("new.txt")),
+			"swap: installed version untouched",
+		)
 	installer.free()
 
 
