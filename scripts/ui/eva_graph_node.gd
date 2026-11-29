@@ -4,19 +4,45 @@ extends GraphNode
 var node_def_id: String = ""
 var _node_type: String = NodeDef.TYPE_SPEECH
 var _sim_active: bool = false
+var _last_slot_count: int = 0
+var _summary_label: Label = null
+var _port_labels: Array[Label] = []
 
 
-func setup_from_def(nd: NodeDef, project: StoryProject) -> void:
+func setup_from_def(nd: NodeDef, project: StoryProject, graph_name: String = "") -> void:
 	node_def_id = nd.id
-	name = nd.id
+	name = graph_name if not graph_name.is_empty() else nd.id
 	_node_type = nd.node_type
 	position_offset = nd.position
 	resizable = false
-	custom_minimum_size = Vector2(250.0, 0.0)
+	custom_minimum_size = Vector2(240.0, 0.0)
 	title = "[%s] %s" % [EvaEditorTheme.get_node_type_label(nd.node_type), nd.id]
 
 	_apply_node_style()
 	_rebuild_slots(nd, project)
+
+
+func update_in_place(nd: NodeDef, project: StoryProject) -> bool:
+	node_def_id = nd.id
+	title = "[%s] %s" % [EvaEditorTheme.get_node_type_label(nd.node_type), nd.id]
+	var desired_slots: int = maxi(1, nd.get_output_port_count())
+	if nd.node_type != _node_type or desired_slots != _last_slot_count:
+		_node_type = nd.node_type
+		_apply_node_style()
+		_rebuild_slots(nd, project)
+		return false
+
+	if nd.node_type == NodeDef.TYPE_CHOICE or nd.node_type == NodeDef.TYPE_BRANCH:
+		var out_count: int = nd.get_output_port_count()
+		for i: int in range(_port_labels.size()):
+			var lbl: Label = _port_labels[i]
+			if i < out_count:
+				lbl.text = nd.get_output_port_label(i)
+			else:
+				lbl.text = "(нет вариантов)"
+	elif _summary_label != null:
+		_summary_label.text = _build_summary_text(nd, project)
+	return true
 
 
 func set_sim_active(active: bool) -> void:
@@ -85,6 +111,8 @@ func _apply_node_style() -> void:
 
 func _rebuild_slots(nd: NodeDef, project: StoryProject) -> void:
 	clear_all_slots()
+	_summary_label = null
+	_port_labels.clear()
 	for child: Node in get_children():
 		remove_child(child)
 		child.queue_free()
@@ -95,9 +123,10 @@ func _rebuild_slots(nd: NodeDef, project: StoryProject) -> void:
 
 	if nd.node_type == NodeDef.TYPE_CHOICE or nd.node_type == NodeDef.TYPE_BRANCH:
 		var row_count: int = maxi(1, out_count)
+		_last_slot_count = row_count
 		for i: int in range(row_count):
 			var row: HBoxContainer = HBoxContainer.new()
-			row.custom_minimum_size = Vector2(230.0, 22.0)
+			row.custom_minimum_size = Vector2(220.0, 22.0)
 			var lbl: Label = Label.new()
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -109,16 +138,18 @@ func _rebuild_slots(nd: NodeDef, project: StoryProject) -> void:
 				lbl.add_theme_color_override("font_color", EvaEditorTheme.TEXT_MUTED)
 			row.add_child(lbl)
 			add_child(row)
+			_port_labels.append(lbl)
 			var left_on: bool = has_in and i == 0
 			var right_on: bool = i < out_count
 			set_slot(i, left_on, 0, EvaEditorTheme.PORT_COLOR_FLOW, right_on, 0, out_color)
 		return
 
-	var summary_lbl: Label = Label.new()
-	summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	summary_lbl.custom_minimum_size = Vector2(230.0, 26.0)
-	summary_lbl.text = _build_summary_text(nd, project)
-	add_child(summary_lbl)
+	_last_slot_count = 1
+	_summary_label = Label.new()
+	_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_summary_label.custom_minimum_size = Vector2(220.0, 26.0)
+	_summary_label.text = _build_summary_text(nd, project)
+	add_child(_summary_label)
 	set_slot(0, has_in, 0, EvaEditorTheme.PORT_COLOR_FLOW, out_count > 0, 0, out_color)
 
 
@@ -141,9 +172,7 @@ func _build_summary_text(nd: NodeDef, project: StoryProject) -> String:
 				if actor != null:
 					spk_name = actor.display_name
 			var header: String = (
-				spk_name
-				if nd.emotion.is_empty()
-				else "%s (%s)" % [spk_name, nd.emotion]
+				spk_name if nd.emotion.is_empty() else "%s (%s)" % [spk_name, nd.emotion]
 			)
 			var snippet: String = nd.text_ru.replace("\n", " ")
 			if snippet.length() > 70:

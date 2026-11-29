@@ -2,8 +2,10 @@ class_name LeftBrowserPanel
 extends TabContainer
 
 signal episode_selected(episode_id: String)
+signal episode_renamed(old_id: String, new_id: String)
 signal project_mutated()
 signal issue_selected(episode_id: String, node_id: String)
+signal status_message(msg: String)
 
 var _project: StoryProject = null
 var _active_episode_id: String = ""
@@ -13,6 +15,7 @@ var _issues: Array[Dictionary] = []
 var _ep_list: ItemList = null
 var _ep_id_edit: LineEdit = null
 var _ep_title_edit: LineEdit = null
+var _ep_error_lbl: Label = null
 
 # Actors tab
 var _actor_list: ItemList = null
@@ -32,6 +35,7 @@ var _cmd_list: ItemList = null
 var _cmd_id_edit: LineEdit = null
 var _cmd_desc_edit: LineEdit = null
 var _cmd_mocks_edit: TextEdit = null
+var _cmd_error_lbl: Label = null
 
 # Issues tab
 var _issues_summary: Label = null
@@ -39,7 +43,7 @@ var _issues_list: ItemList = null
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(280.0, 0.0)
+	custom_minimum_size = Vector2(230.0, 0.0)
 	_build_episodes_tab()
 	_build_actors_tab()
 	_build_variables_tab()
@@ -75,6 +79,37 @@ func refresh_all() -> void:
 	_refresh_issues()
 
 
+func save_episode_fields(new_id: String, new_title: String) -> bool:
+	_ep_id_edit.text = new_id
+	_ep_title_edit.text = new_title
+	return _apply_save_episode()
+
+
+func add_new_episode_from_fields(custom_id: String = "", custom_title: String = "") -> String:
+	_ep_id_edit.text = custom_id
+	_ep_title_edit.text = custom_title
+	return _apply_add_episode()
+
+
+func save_command_fields(cmd_id: String, desc: String, mocks_json: String) -> bool:
+	_cmd_id_edit.text = cmd_id
+	_cmd_desc_edit.text = desc
+	_cmd_mocks_edit.text = mocks_json
+	return _apply_save_cmd()
+
+
+func get_cmd_error_text() -> String:
+	return _cmd_error_lbl.text if _cmd_error_lbl != null else ""
+
+
+func _make_action_button(label: String, callback: Callable) -> Button:
+	var btn: Button = Button.new()
+	btn.text = label
+	btn.focus_mode = Control.FOCUS_NONE
+	var _c: int = btn.pressed.connect(callback)
+	return btn
+
+
 func _build_episodes_tab() -> void:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.name = "Эпизоды"
@@ -93,21 +128,28 @@ func _build_episodes_tab() -> void:
 	_ep_title_edit.placeholder_text = "Название эпизода"
 	box.add_child(_ep_title_edit)
 
-	var row: HBoxContainer = HBoxContainer.new()
-	var btn_add: Button = Button.new()
-	btn_add.text = "+ Эпизод"
-	var _c2: int = btn_add.pressed.connect(_on_add_episode)
-	row.add_child(btn_add)
+	_ep_error_lbl = Label.new()
+	_ep_error_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ep_error_lbl.add_theme_color_override("font_color", EvaEditorTheme.TEXT_ERROR)
+	_ep_error_lbl.visible = false
+	box.add_child(_ep_error_lbl)
 
-	var btn_save: Button = Button.new()
-	btn_save.text = "Применить"
-	var _c3: int = btn_save.pressed.connect(_on_save_episode)
-	row.add_child(btn_save)
-
-	var btn_del: Button = Button.new()
-	btn_del.text = "Удалить"
-	var _c4: int = btn_del.pressed.connect(_on_delete_episode)
-	row.add_child(btn_del)
+	var row: HFlowContainer = HFlowContainer.new()
+	row.add_child(
+		_make_action_button(
+			"+ Эпизод",
+			func() -> void:
+				var _id: String = _apply_add_episode(),
+		)
+	)
+	row.add_child(
+		_make_action_button(
+			"Применить",
+			func() -> void:
+				var _ok: bool = _apply_save_episode(),
+		)
+	)
+	row.add_child(_make_action_button("Удалить", _on_delete_episode))
 	box.add_child(row)
 
 
@@ -137,16 +179,9 @@ func _build_actors_tab() -> void:
 	_actor_color_edit.placeholder_text = "Цвет (#7aa2c4)"
 	box.add_child(_actor_color_edit)
 
-	var row: HBoxContainer = HBoxContainer.new()
-	var btn_save: Button = Button.new()
-	btn_save.text = "Добавить / Сохранить"
-	var _c2: int = btn_save.pressed.connect(_on_save_actor)
-	row.add_child(btn_save)
-
-	var btn_del: Button = Button.new()
-	btn_del.text = "Удалить"
-	var _c3: int = btn_del.pressed.connect(_on_delete_actor)
-	row.add_child(btn_del)
+	var row: HFlowContainer = HFlowContainer.new()
+	row.add_child(_make_action_button("Сохранить", _on_save_actor))
+	row.add_child(_make_action_button("Удалить", _on_delete_actor))
 	box.add_child(row)
 
 
@@ -165,6 +200,7 @@ func _build_variables_tab() -> void:
 	box.add_child(_var_id_edit)
 
 	_var_type_opt = OptionButton.new()
+	_var_type_opt.focus_mode = Control.FOCUS_NONE
 	_var_type_opt.add_item(VarDef.TYPE_STRING)
 	_var_type_opt.add_item(VarDef.TYPE_INT)
 	_var_type_opt.add_item(VarDef.TYPE_BOOL)
@@ -174,16 +210,9 @@ func _build_variables_tab() -> void:
 	_var_def_edit.placeholder_text = "Значение по умолчанию"
 	box.add_child(_var_def_edit)
 
-	var row: HBoxContainer = HBoxContainer.new()
-	var btn_save: Button = Button.new()
-	btn_save.text = "Добавить / Сохранить"
-	var _c2: int = btn_save.pressed.connect(_on_save_var)
-	row.add_child(btn_save)
-
-	var btn_del: Button = Button.new()
-	btn_del.text = "Удалить"
-	var _c3: int = btn_del.pressed.connect(_on_delete_var)
-	row.add_child(btn_del)
+	var row: HFlowContainer = HFlowContainer.new()
+	row.add_child(_make_action_button("Сохранить", _on_save_var))
+	row.add_child(_make_action_button("Удалить", _on_delete_var))
 	box.add_child(row)
 
 
@@ -214,16 +243,21 @@ func _build_commands_tab() -> void:
 	_cmd_mocks_edit.placeholder_text = "[{\"label\": \"OK\", \"vars\": {}}]"
 	box.add_child(_cmd_mocks_edit)
 
-	var row: HBoxContainer = HBoxContainer.new()
-	var btn_save: Button = Button.new()
-	btn_save.text = "Добавить / Сохранить"
-	var _c2: int = btn_save.pressed.connect(_on_save_cmd)
-	row.add_child(btn_save)
+	_cmd_error_lbl = Label.new()
+	_cmd_error_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cmd_error_lbl.add_theme_color_override("font_color", EvaEditorTheme.TEXT_ERROR)
+	_cmd_error_lbl.visible = false
+	box.add_child(_cmd_error_lbl)
 
-	var btn_del: Button = Button.new()
-	btn_del.text = "Удалить"
-	var _c3: int = btn_del.pressed.connect(_on_delete_cmd)
-	row.add_child(btn_del)
+	var row: HFlowContainer = HFlowContainer.new()
+	row.add_child(
+		_make_action_button(
+			"Сохранить",
+			func() -> void:
+				var _ok: bool = _apply_save_cmd(),
+		)
+	)
+	row.add_child(_make_action_button("Удалить", _on_delete_cmd))
 	box.add_child(row)
 
 
@@ -234,6 +268,7 @@ func _build_issues_tab() -> void:
 
 	_issues_summary = Label.new()
 	_issues_summary.text = "Нажмите «Проверить» для валидации."
+	_issues_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_issues_summary)
 
 	_issues_list = ItemList.new()
@@ -317,18 +352,29 @@ func _on_ep_list_selected(index: int) -> void:
 	_active_episode_id = ep.id
 	_ep_id_edit.text = ep.id
 	_ep_title_edit.text = ep.title
+	_ep_error_lbl.visible = false
 	episode_selected.emit(ep.id)
 
 
-func _on_add_episode() -> void:
+func _apply_add_episode() -> String:
 	if _project == null:
-		return
-	var base_id: String = _ep_id_edit.text.strip_edges()
-	if base_id.is_empty() or _project.has_episode(base_id):
-		base_id = "episode_%02d" % (_project.episodes.size() + 1)
+		return ""
+	_ep_error_lbl.visible = false
+	var requested_id: String = _ep_id_edit.text.strip_edges()
+	var base_id: String = requested_id
+	if (base_id.is_empty() or _project.has_episode(base_id) or not EpisodeDef.is_valid_id(base_id)):
+		base_id = _project.generate_episode_id("episode")
+
 	var title: String = _ep_title_edit.text.strip_edges()
-	if title.is_empty():
+	if (
+		title.is_empty()
+		or (
+			_project.get_episode(_active_episode_id) != null
+			and title == _project.get_episode(_active_episode_id).title
+		)
+	):
 		title = "Эпизод %d" % (_project.episodes.size() + 1)
+
 	var ep: EpisodeDef = EpisodeDef.create(base_id, title)
 	var n_start: NodeDef = NodeDef.create("start", NodeDef.TYPE_START, Vector2(60.0, 160.0))
 	var n_end: NodeDef = NodeDef.create("end_01", NodeDef.TYPE_END, Vector2(400.0, 160.0))
@@ -340,23 +386,44 @@ func _on_add_episode() -> void:
 	_refresh_episodes()
 	project_mutated.emit()
 	episode_selected.emit(ep.id)
+	return ep.id
 
 
-func _on_save_episode() -> void:
+func _apply_save_episode() -> bool:
 	if _project == null:
-		return
+		return false
 	var ep: EpisodeDef = _project.get_episode(_active_episode_id)
 	if ep == null:
-		return
+		return false
+	_ep_error_lbl.visible = false
+	var old_id: String = ep.id
 	var new_id: String = _ep_id_edit.text.strip_edges()
 	var new_title: String = _ep_title_edit.text.strip_edges()
-	if not new_id.is_empty() and new_id != ep.id and not _project.has_episode(new_id):
-		ep.id = new_id
-		_active_episode_id = new_id
+	var renamed: bool = false
+
+	if new_id != old_id:
+		if not EpisodeDef.is_valid_id(new_id):
+			_ep_error_lbl.text = "ID эпизода: допустимы только A-Z, a-z, 0-9, _, -."
+			_ep_error_lbl.visible = true
+			status_message.emit(_ep_error_lbl.text)
+			return false
+		if _project.has_episode(new_id):
+			_ep_error_lbl.text = "Эпизод с ID '%s' уже существует." % new_id
+			_ep_error_lbl.visible = true
+			status_message.emit(_ep_error_lbl.text)
+			return false
+		if _project.rename_episode(old_id, new_id):
+			_active_episode_id = new_id
+			renamed = true
+
 	if not new_title.is_empty():
 		ep.title = new_title
+
 	_refresh_episodes()
+	if renamed:
+		episode_renamed.emit(old_id, new_id)
 	project_mutated.emit()
+	return true
 
 
 func _on_delete_episode() -> void:
@@ -472,26 +539,44 @@ func _on_cmd_selected(index: int) -> void:
 	_cmd_id_edit.text = c.id
 	_cmd_desc_edit.text = c.description
 	_cmd_mocks_edit.text = JSON.stringify(c.mock_outputs, "  ", true)
+	_cmd_error_lbl.visible = false
+	_cmd_error_lbl.text = ""
 
 
-func _on_save_cmd() -> void:
+func _apply_save_cmd() -> bool:
 	if _project == null:
-		return
+		return false
 	var cid: String = _cmd_id_edit.text.strip_edges()
 	if cid.is_empty():
-		return
+		return false
 	var desc: String = _cmd_desc_edit.text.strip_edges()
 	var mocks: Array[Dictionary] = []
 	var raw_json: String = _cmd_mocks_edit.text.strip_edges()
 	if not raw_json.is_empty():
 		var parser: JSON = JSON.new()
-		if parser.parse(raw_json) == OK and typeof(parser.data) == TYPE_ARRAY:
-			var arr: Array = parser.data
-			for i: int in range(arr.size()):
-				if typeof(arr[i]) == TYPE_DICTIONARY:
-					var item_d: Dictionary = arr[i]
-					mocks.append(item_d.duplicate(true))
+		var parse_err: Error = parser.parse(raw_json)
+		if parse_err != OK or typeof(parser.data) != TYPE_ARRAY:
+			_cmd_error_lbl.text = (
+				"Ошибка JSON в Mock outputs (строка %d): %s. Существующие моки сохранены."
+				% [parser.get_error_line(), parser.get_error_message()]
+			)
+			_cmd_error_lbl.visible = true
+			status_message.emit(_cmd_error_lbl.text)
+			return false
+		var arr: Array = parser.data
+		for i: int in range(arr.size()):
+			if typeof(arr[i]) != TYPE_DICTIONARY:
+				_cmd_error_lbl.text = (
+					"Ошибка Mock outputs: элемент #%d должен быть JSON-объектом." % (i + 1)
+				)
+				_cmd_error_lbl.visible = true
+				status_message.emit(_cmd_error_lbl.text)
+				return false
+			var item_d: Dictionary = arr[i]
+			mocks.append(item_d.duplicate(true))
 
+	_cmd_error_lbl.visible = false
+	_cmd_error_lbl.text = ""
 	var existing: CommandDef = _project.get_command(cid)
 	if existing != null:
 		existing.description = desc
@@ -500,6 +585,7 @@ func _on_save_cmd() -> void:
 		_project.commands.append(CommandDef.create(cid, desc, mocks))
 	_refresh_commands()
 	project_mutated.emit()
+	return true
 
 
 func _on_delete_cmd() -> void:

@@ -10,9 +10,13 @@ var _selected_node_id: String = ""
 var _sim_active_episode_id: String = ""
 var _sim_active_node_id: String = ""
 var _graph_nodes: Dictionary[String, EvaGraphNode] = { }
+var _node_id_to_graph_name: Dictionary[String, String] = { }
+var _graph_name_to_node_id: Dictionary[String, String] = { }
 
 var _status_label: Label = null
 var _lang_opt: OptionButton = null
+var _outer_split: HSplitContainer = null
+var _inner_split: HSplitContainer = null
 var _left_panel: LeftBrowserPanel = null
 var _graph_edit: GraphEdit = null
 var _right_tabs: TabContainer = null
@@ -30,6 +34,8 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build_layout()
 	_build_dialogs()
+	var _cr: int = resized.connect(_update_responsive_splits)
+	_update_responsive_splits()
 
 	if FileAccess.file_exists(SAMPLE_PROJECT_PATH):
 		var _loaded: bool = load_sample_project()
@@ -39,6 +45,10 @@ func _ready() -> void:
 
 func get_project() -> StoryProject:
 	return _project
+
+
+func get_active_episode_id() -> String:
+	return _active_episode_id
 
 
 func get_graph_edit() -> GraphEdit:
@@ -59,6 +69,19 @@ func get_left_panel() -> LeftBrowserPanel:
 
 func get_inspector_panel() -> NodeInspectorPanel:
 	return _inspector_panel
+
+
+func get_right_tabs() -> TabContainer:
+	return _right_tabs
+
+
+func get_status_text() -> String:
+	return _status_label.text if _status_label != null else ""
+
+
+func apply_layout_for_size(viewport_size: Vector2) -> void:
+	size = viewport_size
+	_update_responsive_splits()
 
 
 func load_sample_project() -> bool:
@@ -83,6 +106,7 @@ func load_project(project: StoryProject, file_path: String) -> void:
 		_active_episode_id = ""
 
 	_left_panel.bind_project(_project, _active_episode_id)
+	_simulator_panel.set_active_episode(_active_episode_id)
 	_simulator_panel.bind_project(_project)
 	_rebuild_graph()
 	_inspector_panel.inspect_node(_project, _get_active_episode(), null)
@@ -101,10 +125,19 @@ func run_validation(switch_tab: bool = true) -> Array[Dictionary]:
 
 
 func export_scenario_to(target_dir: String) -> Dictionary:
+	var issues: Array[Dictionary] = run_validation(false)
+	var errs: int = EvaGraphValidator.count_by_severity(issues, EvaGraphValidator.SEVERITY_ERROR)
 	var res: Dictionary = ScenarioExporter.export_to_dir(_project, target_dir)
 	if EvaJsonUtil.get_bool(res, "ok", false):
 		var files_arr: Array[String] = EvaJsonUtil.get_str_array(res, "files")
-		_set_status("Экспорт завершён (%d файлов): %s" % [files_arr.size(), target_dir])
+		if errs > 0:
+			_left_panel.show_issues_tab()
+			_set_status(
+				"Экспорт завершён с предупреждением (%d ошибок валидации, %d файлов): %s"
+				% [errs, files_arr.size(), target_dir]
+			)
+		else:
+			_set_status("Экспорт завершён (%d файлов): %s" % [files_arr.size(), target_dir])
 	else:
 		_set_status("Ошибка экспорта: %s" % EvaJsonUtil.get_str(res, "error", "неизвестно"))
 	return res
@@ -114,6 +147,7 @@ func focus_node(episode_id: String, node_id: String) -> void:
 	if not episode_id.is_empty() and episode_id != _active_episode_id:
 		_active_episode_id = episode_id
 		_left_panel.set_active_episode(episode_id)
+		_simulator_panel.set_active_episode(episode_id)
 		_rebuild_graph()
 	if node_id.is_empty() or not _graph_nodes.has(node_id):
 		return
@@ -121,8 +155,8 @@ func focus_node(episode_id: String, node_id: String) -> void:
 	if gnode == null:
 		return
 	_select_graph_node(node_id)
-	var center_offset: Vector2 = gnode.position_offset * _graph_edit.zoom - (
-		_graph_edit.size * 0.35
+	var center_offset: Vector2 = (
+		gnode.position_offset * _graph_edit.zoom - (_graph_edit.size * 0.35)
 	)
 	_graph_edit.scroll_offset = center_offset
 
@@ -138,10 +172,12 @@ func _build_layout() -> void:
 	root_vbox.add_theme_constant_override("separation", 4)
 	add_child(root_vbox)
 
-	# 1. Top Toolbar
+	# 1. Top Toolbar (wrapping HFlowContainer so it fits 1280x720 cleanly)
 	var top_panel: PanelContainer = PanelContainer.new()
-	var top_bar: HBoxContainer = HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 6)
+	var top_bar: HFlowContainer = HFlowContainer.new()
+	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_theme_constant_override("h_separation", 6)
+	top_bar.add_theme_constant_override("v_separation", 4)
 	top_panel.add_child(top_bar)
 	root_vbox.add_child(top_panel)
 
@@ -165,10 +201,6 @@ func _build_layout() -> void:
 		func() -> void:
 			_import_csv_dialog.popup_centered_ratio(0.6),
 	)
-
-	var sep1: VSeparator = VSeparator.new()
-	top_bar.add_child(sep1)
-
 	_add_toolbar_button(
 		top_bar,
 		"Проверить",
@@ -183,14 +215,12 @@ func _build_layout() -> void:
 			_export_dir_dialog.popup_centered_ratio(0.6),
 	)
 
-	var sep2: VSeparator = VSeparator.new()
-	top_bar.add_child(sep2)
-
 	var lang_lbl: Label = Label.new()
 	lang_lbl.text = "Язык:"
 	top_bar.add_child(lang_lbl)
 
 	_lang_opt = OptionButton.new()
+	_lang_opt.focus_mode = Control.FOCUS_NONE
 	_lang_opt.add_item("RU")
 	_lang_opt.add_item("EN")
 	var _clang: int = _lang_opt.item_selected.connect(_on_language_selected)
@@ -198,6 +228,7 @@ func _build_layout() -> void:
 
 	_status_label = Label.new()
 	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_label.custom_minimum_size = Vector2(180.0, 0.0)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status_label.clip_text = true
 	_status_label.add_theme_color_override("font_color", EvaEditorTheme.TEXT_MUTED)
@@ -205,34 +236,37 @@ func _build_layout() -> void:
 	top_bar.add_child(_status_label)
 
 	# 2. Main 3-column workspace
-	var outer_split: HSplitContainer = HSplitContainer.new()
-	outer_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	outer_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer_split.split_offset = 290
-	root_vbox.add_child(outer_split)
+	_outer_split = HSplitContainer.new()
+	_outer_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_outer_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_vbox.add_child(_outer_split)
 
 	_left_panel = LeftBrowserPanel.new()
 	var _cep: int = _left_panel.episode_selected.connect(_on_episode_selected)
+	var _cren: int = _left_panel.episode_renamed.connect(_on_episode_renamed)
 	var _cmut: int = _left_panel.project_mutated.connect(_on_project_mutated)
 	var _ciss: int = _left_panel.issue_selected.connect(focus_node)
-	outer_split.add_child(_left_panel)
+	var _cmsg: int = _left_panel.status_message.connect(_set_status)
+	_outer_split.add_child(_left_panel)
 
-	var inner_split: HSplitContainer = HSplitContainer.new()
-	inner_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inner_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inner_split.split_offset = 860
-	outer_split.add_child(inner_split)
+	_inner_split = HSplitContainer.new()
+	_inner_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inner_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_outer_split.add_child(_inner_split)
 
-	# Center column: Quick-add toolbar + GraphEdit
+	# Center column: Wrapping quick-add bar + GraphEdit
 	var center_vbox: VBoxContainer = VBoxContainer.new()
+	center_vbox.custom_minimum_size = Vector2(320.0, 0.0)
 	center_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center_vbox.add_theme_constant_override("separation", 4)
-	inner_split.add_child(center_vbox)
+	_inner_split.add_child(center_vbox)
 
 	var add_bar_panel: PanelContainer = PanelContainer.new()
-	var add_bar: HBoxContainer = HBoxContainer.new()
-	add_bar.add_theme_constant_override("separation", 5)
+	var add_bar: HFlowContainer = HFlowContainer.new()
+	add_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_bar.add_theme_constant_override("h_separation", 5)
+	add_bar.add_theme_constant_override("v_separation", 4)
 	add_bar_panel.add_child(add_bar)
 	center_vbox.add_child(add_bar_panel)
 
@@ -278,10 +312,6 @@ func _build_layout() -> void:
 		func() -> void:
 			_add_new_node(NodeDef.TYPE_END),
 	)
-
-	var sep3: VSeparator = VSeparator.new()
-	add_bar.add_child(sep3)
-
 	_add_toolbar_button(add_bar, "Удалить узел", _on_delete_selected_node)
 	_add_toolbar_button(add_bar, "Автораскладка", _on_auto_layout_pressed)
 
@@ -301,18 +331,32 @@ func _build_layout() -> void:
 
 	# Right column: Inspector + Simulator tabs
 	_right_tabs = TabContainer.new()
-	_right_tabs.custom_minimum_size = Vector2(390.0, 0.0)
+	_right_tabs.custom_minimum_size = Vector2(320.0, 0.0)
 	_right_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inner_split.add_child(_right_tabs)
+	_inner_split.add_child(_right_tabs)
 
 	_inspector_panel = NodeInspectorPanel.new()
 	var _ci1: int = _inspector_panel.node_modified.connect(_on_node_modified)
-	var _ci2: int = _inspector_panel.node_renamed.connect(_on_node_renamed)
+	var _ci2: int = _inspector_panel.node_ports_changed.connect(_on_node_ports_changed)
+	var _ci3: int = _inspector_panel.node_renamed.connect(_on_node_renamed)
 	_right_tabs.add_child(_inspector_panel)
 
 	_simulator_panel = SimulatorPanel.new()
 	var _cs1: int = _simulator_panel.active_node_changed.connect(_on_sim_active_node_changed)
 	_right_tabs.add_child(_simulator_panel)
+
+
+func _update_responsive_splits() -> void:
+	if _outer_split == null or _inner_split == null:
+		return
+	var total_w: float = size.x
+	if total_w <= 1.0:
+		total_w = 1600.0
+	var left_w: int = clampi(roundi(total_w * 0.18), 230, 300)
+	var right_w: int = clampi(roundi(total_w * 0.27), 320, 420)
+	var center_w: int = maxi(320, roundi(total_w) - left_w - right_w - 24)
+	_outer_split.split_offset = left_w - roundi(_left_panel.custom_minimum_size.x)
+	_inner_split.split_offset = center_w - 320
 
 
 func _build_dialogs() -> void:
@@ -351,6 +395,7 @@ func _build_dialogs() -> void:
 func _add_toolbar_button(parent: Control, label: String, callback: Callable) -> void:
 	var btn: Button = Button.new()
 	btn.text = label
+	btn.focus_mode = Control.FOCUS_NONE
 	var _c: int = btn.pressed.connect(callback)
 	parent.add_child(btn)
 
@@ -361,6 +406,19 @@ func _get_active_episode() -> EpisodeDef:
 	return _project.get_episode(_active_episode_id)
 
 
+func _reset_live_simulation() -> void:
+	_sim_active_episode_id = ""
+	_sim_active_node_id = ""
+	for key_str: String in _graph_nodes.keys():
+		_graph_nodes[key_str].set_sim_active(false)
+	if _simulator_panel != null and _project != null:
+		_simulator_panel.bind_project(_project)
+
+
+func _make_safe_graph_name(index: int) -> String:
+	return "gn_%04d" % index
+
+
 func _rebuild_graph() -> void:
 	_graph_edit.clear_connections()
 	for child: Node in _graph_edit.get_children():
@@ -368,15 +426,19 @@ func _rebuild_graph() -> void:
 			_graph_edit.remove_child(child)
 			child.queue_free()
 	_graph_nodes.clear()
+	_node_id_to_graph_name.clear()
+	_graph_name_to_node_id.clear()
 
 	var ep: EpisodeDef = _get_active_episode()
 	if ep == null:
 		return
 
-	for nd: NodeDef in ep.nodes:
+	for i: int in range(ep.nodes.size()):
+		var nd: NodeDef = ep.nodes[i]
+		var gname: String = _make_safe_graph_name(i)
 		var gnode: EvaGraphNode = EvaGraphNode.new()
-		gnode.setup_from_def(nd, _project)
-		var is_sim_here: bool = (ep.id == _sim_active_episode_id and nd.id == _sim_active_node_id)
+		gnode.setup_from_def(nd, _project, gname)
+		var is_sim_here: bool = ep.id == _sim_active_episode_id and nd.id == _sim_active_node_id
 		gnode.set_sim_active(is_sim_here)
 		var nd_ref: NodeDef = nd
 		var gnode_ref: EvaGraphNode = gnode
@@ -386,13 +448,15 @@ func _rebuild_graph() -> void:
 		)
 		_graph_edit.add_child(gnode)
 		_graph_nodes[nd.id] = gnode
+		_node_id_to_graph_name[nd.id] = gname
+		_graph_name_to_node_id[gname] = nd.id
 
 	for conn: ConnectionDef in ep.connections:
-		if _graph_nodes.has(conn.from_node) and _graph_nodes.has(conn.to_node):
+		if (_node_id_to_graph_name.has(conn.from_node) and _node_id_to_graph_name.has(conn.to_node)):
 			var _err: Error = _graph_edit.connect_node(
-				StringName(conn.from_node),
+				StringName(_node_id_to_graph_name[conn.from_node]),
 				conn.from_port,
-				StringName(conn.to_node),
+				StringName(_node_id_to_graph_name[conn.to_node]),
 				conn.to_port,
 			)
 
@@ -413,9 +477,8 @@ func _add_new_node(node_type: String) -> void:
 		return
 	var prefix: String = node_type.to_lower()
 	var nid: String = ep.generate_node_id(prefix)
-	var pos: Vector2 = (_graph_edit.scroll_offset + Vector2(220.0, 180.0)) / maxf(
-		_graph_edit.zoom,
-		0.25,
+	var pos: Vector2 = (
+		(_graph_edit.scroll_offset + Vector2(220.0, 180.0)) / maxf(_graph_edit.zoom, 0.25)
 	)
 	var nd: NodeDef = NodeDef.create(nid, node_type, pos)
 	match node_type:
@@ -432,7 +495,9 @@ func _add_new_node(node_type: String) -> void:
 				{ "id": "opt_2", "text_ru": "Вариант 2", "text_en": "Option 2", "condition": "" }
 			)
 		NodeDef.TYPE_BRANCH:
-			var first_var: String = _project.variables[0].id if not _project.variables.is_empty() else "flag"
+			var first_var: String = (
+				_project.variables[0].id if not _project.variables.is_empty() else "flag"
+			)
 			nd.branches.append({ "label": "Условие 1", "condition": "%s == true" % first_var })
 		NodeDef.TYPE_SET_VAR:
 			if not _project.variables.is_empty():
@@ -444,6 +509,7 @@ func _add_new_node(node_type: String) -> void:
 			pass
 
 	ep.nodes.append(nd)
+	_reset_live_simulation()
 	_rebuild_graph()
 	_select_graph_node(nd.id)
 	_left_panel.refresh_all()
@@ -522,16 +588,26 @@ func _on_language_selected(index: int) -> void:
 func _on_episode_selected(episode_id: String) -> void:
 	_active_episode_id = episode_id
 	_selected_node_id = ""
+	_simulator_panel.set_active_episode(episode_id)
 	_rebuild_graph()
 	_inspector_panel.inspect_node(_project, _get_active_episode(), null)
 
 
+func _on_episode_renamed(old_id: String, new_id: String) -> void:
+	if _active_episode_id == old_id:
+		_active_episode_id = new_id
+	if _sim_active_episode_id == old_id:
+		_sim_active_episode_id = new_id
+	_simulator_panel.set_active_episode(_active_episode_id)
+	_set_status("Эпизод переименован: %s -> %s" % [old_id, new_id])
+
+
 func _on_project_mutated() -> void:
+	_reset_live_simulation()
 	_rebuild_graph()
 	var ep: EpisodeDef = _get_active_episode()
 	var nd: NodeDef = ep.get_node_by_id(_selected_node_id) if ep != null else null
 	_inspector_panel.inspect_node(_project, ep, nd)
-	_simulator_panel.bind_project(_project)
 
 
 func _on_connection_request(
@@ -543,7 +619,16 @@ func _on_connection_request(
 	var ep: EpisodeDef = _get_active_episode()
 	if ep == null:
 		return
-	if ep.add_connection(String(from_node), from_port, String(to_node), to_port):
+	var from_key: String = String(from_node)
+	var to_key: String = String(to_node)
+	var from_id: String = (
+		_graph_name_to_node_id[from_key] if _graph_name_to_node_id.has(from_key) else from_key
+	)
+	var to_id: String = (
+		_graph_name_to_node_id[to_key] if _graph_name_to_node_id.has(to_key) else to_key
+	)
+	if ep.add_connection(from_id, from_port, to_id, to_port):
+		_reset_live_simulation()
 		_rebuild_graph()
 
 
@@ -556,7 +641,16 @@ func _on_disconnection_request(
 	var ep: EpisodeDef = _get_active_episode()
 	if ep == null:
 		return
-	if ep.remove_connection(String(from_node), from_port, String(to_node), to_port):
+	var from_key: String = String(from_node)
+	var to_key: String = String(to_node)
+	var from_id: String = (
+		_graph_name_to_node_id[from_key] if _graph_name_to_node_id.has(from_key) else from_key
+	)
+	var to_id: String = (
+		_graph_name_to_node_id[to_key] if _graph_name_to_node_id.has(to_key) else to_key
+	)
+	if ep.remove_connection(from_id, from_port, to_id, to_port):
+		_reset_live_simulation()
 		_rebuild_graph()
 
 
@@ -565,8 +659,11 @@ func _on_delete_nodes_request(nodes: Array[StringName]) -> void:
 	if ep == null:
 		return
 	for n_name: StringName in nodes:
-		var _removed: bool = ep.remove_node(String(n_name))
+		var key: String = String(n_name)
+		var nid: String = _graph_name_to_node_id[key] if _graph_name_to_node_id.has(key) else key
+		var _removed: bool = ep.remove_node(nid)
 	_selected_node_id = ""
+	_reset_live_simulation()
 	_rebuild_graph()
 	_inspector_panel.inspect_node(_project, ep, null)
 	_left_panel.refresh_all()
@@ -580,6 +677,7 @@ func _on_delete_selected_node() -> void:
 		return
 	var _removed: bool = ep.remove_node(_selected_node_id)
 	_selected_node_id = ""
+	_reset_live_simulation()
 	_rebuild_graph()
 	_inspector_panel.inspect_node(_project, ep, null)
 	_left_panel.refresh_all()
@@ -615,15 +713,29 @@ func _on_node_modified(node_id: String) -> void:
 	var nd: NodeDef = ep.get_node_by_id(node_id)
 	if nd == null:
 		return
-	_rebuild_graph()
+	if not _sim_active_node_id.is_empty():
+		_reset_live_simulation()
 	if _graph_nodes.has(node_id):
 		var gn: EvaGraphNode = _graph_nodes[node_id]
-		gn.selected = true
+		var updated_in_place: bool = gn.update_in_place(nd, _project)
+		if updated_in_place:
+			return
+	_rebuild_graph()
+	if _graph_nodes.has(node_id):
+		_graph_nodes[node_id].selected = true
+
+
+func _on_node_ports_changed(node_id: String) -> void:
+	_reset_live_simulation()
+	_rebuild_graph()
+	if _graph_nodes.has(node_id):
+		_graph_nodes[node_id].selected = true
 
 
 func _on_node_renamed(old_id: String, new_id: String) -> void:
 	if _selected_node_id == old_id:
 		_selected_node_id = new_id
+	_reset_live_simulation()
 	_rebuild_graph()
 	_select_graph_node(new_id)
 
@@ -634,6 +746,7 @@ func _on_sim_active_node_changed(episode_id: String, node_id: String) -> void:
 	if not episode_id.is_empty() and episode_id != _active_episode_id:
 		_active_episode_id = episode_id
 		_left_panel.set_active_episode(episode_id)
+		_simulator_panel.set_active_episode(episode_id)
 		_rebuild_graph()
 		return
 	for key_str: String in _graph_nodes.keys():
