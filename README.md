@@ -64,7 +64,19 @@ scenario/
 
 No Godot installation is required. Your story projects (`*.story.json`) live wherever you saved them and are **not** touched by installing or updating.
 
-### Linux x86_64 (install or update to the latest release)
+### Recommended: Eva Creator Launcher (one-click updates, v0.2.0+)
+
+Download the launcher once, then install and update the editor with one button.
+
+1. From the [latest release](https://github.com/Breakdown08/eva-creator/releases/latest) download `eva-creator-launcher-linux-x86_64.tar.gz` (Linux) or `eva-creator-launcher-windows-x86_64.zip` (Windows).
+2. Extract it anywhere and run `eva-creator-launcher.x86_64` / `eva-creator-launcher.exe` (keep the `.pck` file next to it). On Linux, if double-click does nothing: right-click → Properties → Permissions → "Allow executing file as program".
+3. Click **«Установить»** (Install), then **«Запустить»** (Launch). Next time click **«Обновить до …»** (Update) when a new version is shown.
+
+The launcher checks GitHub Releases, verifies every download with SHA256, keeps the current and one previous version (**«Откатить на …»** rolls back), works offline with the installed version, and can show test builds (*dev* switch). Versions are stored in `~/.local/share/godot/app_userdata/Eva Creator Launcher/` (Linux) or `%APPDATA%\Godot\app_userdata\Eva Creator Launcher\` (Windows). If a newer launcher is released, it tells you to download it again (the launcher does not update itself).
+
+The manual instructions below remain as a fallback.
+
+### Linux x86_64 (manual install or update to the latest release)
 
 Run from any directory; it installs into `~/Apps/eva-creator`, replacing a previous version:
 
@@ -109,7 +121,9 @@ Download `eva-creator-<version>-windows-x86_64.zip` from the [latest release](ht
 
 ### Установка и обновление (кратко, RU)
 
-Linux: выполнить блок команд из раздела «Linux x86_64» выше — он скачает последнюю версию, проверит контрольную сумму и установит её в `~/Apps/eva-creator` вместо старой. Запуск: `~/Apps/eva-creator/eva-creator.x86_64`. Файлы проектов `*.story.json` при обновлении не затрагиваются.
+**Рекомендуется — лаунчер (с v0.2.0):** один раз скачайте со страницы [последнего релиза](https://github.com/Breakdown08/eva-creator/releases/latest) архив `eva-creator-launcher-linux-x86_64.tar.gz` (Windows — `eva-creator-launcher-windows-x86_64.zip`), распакуйте в любую папку и запустите `eva-creator-launcher.x86_64` (файл `.pck` должен лежать рядом; если двойной щелчок не срабатывает — правый клик → Свойства → Права → «Разрешить выполнение файла как программы»). Дальше всё делается кнопками: «Установить», «Запустить», «Обновить до …», «Откатить на …». Лаунчер проверяет контрольные суммы, хранит текущую и одну предыдущую версию и без интернета запускает уже установленную. Тестовые версии включаются переключателем «Показывать тестовые версии (dev)».
+
+Вручную (запасной вариант): Linux — выполнить блок команд из раздела «Linux x86_64» выше — он скачает последнюю версию, проверит контрольную сумму и установит её в `~/Apps/eva-creator` вместо старой. Запуск: `~/Apps/eva-creator/eva-creator.x86_64`. Файлы проектов `*.story.json` при обновлении не затрагиваются.
 
 ## Getting Started
 
@@ -134,6 +148,26 @@ godot --headless --path . --script res://tests/test_generated_scenario_runtime.g
 # Visual editor headless smoke test (GraphEdit, live simulator, fallback font glyph check)
 godot --headless --path . --script res://tests/test_editor_scene_smoke.gd
 ```
+
+Launcher (separate Godot project in `launcher/`, ignored by the main project via `launcher/.gdignore`):
+
+```bash
+# Offline logic suite (channels, pck vs full archive, SHA256, state.json/rollback, HTTP errors)
+godot --headless --path launcher --script res://tests/test_launcher_logic.gd
+# Launcher scene smoke test (no network)
+godot --headless --path launcher --script res://tests/test_launcher_scene_smoke.gd
+# Optional, read-only request to the live GitHub API: installs a release into a temp dir
+godot --headless --path launcher --script res://tests/live_github_check.gd -- --tag=v0.1.1
+```
+
+## Building a Release
+
+```bash
+tools/make_release.sh 0.2.0            # exports editor + launcher, writes build/release/v0.2.0/
+tests/verify_release_assets.sh 0.2.0   # launcher installs and boots the built assets locally
+```
+
+`tools/make_release.sh` only builds assets (`*.pck`, Linux `.tar.gz`, Windows `.zip`, launcher archives, `release-meta.json`, `SHA256SUMS`); publishing the GitHub release is a separate manual step. Bump `LAUNCHER_VERSION` in `launcher/scripts/launcher_config.gd` whenever the launcher changes.
 
 ## License
 
