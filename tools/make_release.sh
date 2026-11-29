@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Eva Creator release assets locally into build/release/v<version>/.
+# Builds Eva Creator release assets (Linux x86_64 only) locally into build/release/v<version>/.
 # Does NOT publish, tag or push anything.
 #
 # Usage: tools/make_release.sh <version> [stable|dev]
@@ -41,7 +41,7 @@ LAUNCHER_VERSION="$(sed -n 's/^const LAUNCHER_VERSION: String = "\(.*\)"$/\1/p' 
 
 echo "Eva Creator $TAG ($CHANNEL), Godot $GODOT_VERSION, launcher $LAUNCHER_VERSION"
 rm -rf "$OUT" "$STAGE"
-mkdir -p "$OUT" "$STAGE"/{linux,windows,launcher-linux,launcher-windows}
+mkdir -p "$OUT" "$STAGE"/{linux,launcher-linux}
 trap 'rm -rf "$STAGE"' EXIT
 
 export_preset() { # <project dir> <preset> <output>
@@ -61,12 +61,10 @@ export_preset() { # <project dir> <preset> <output>
 
 echo "Exporting editor..."
 export_preset "$ROOT" "Linux" "$STAGE/linux/eva-creator.x86_64"
-export_preset "$ROOT" "Windows Desktop" "$STAGE/windows/eva-creator.exe"
 
 echo "Exporting launcher..."
 "$GODOT" --headless --path "$ROOT/launcher" --import >/dev/null 2>&1 || true
 export_preset "$ROOT/launcher" "Linux" "$STAGE/launcher-linux/eva-creator-launcher.x86_64"
-export_preset "$ROOT/launcher" "Windows Desktop" "$STAGE/launcher-windows/eva-creator-launcher.exe"
 
 echo "Smoke-checking exported editor pck (CSV importer)..."
 SMOKE_OUT="$STAGE/smoke.story.json"
@@ -86,7 +84,6 @@ import json
 import shutil
 import sys
 import tarfile
-import zipfile
 from pathlib import Path
 
 root, stage, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
@@ -109,39 +106,22 @@ def pack_tar(archive: Path, folder: str, files: list[Path], executable: str) -> 
                 tar.addfile(info, handle)
 
 
-def pack_zip(archive: Path, folder: str, files: list[Path]) -> None:
-    stamp = (1980, 1, 1, 0, 0, 0)
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for path in files:
-            info = zipfile.ZipInfo(f"{folder}/{path.name}", stamp)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, path.read_bytes())
-
-
 linux_folder = f"eva-creator-{tag}-linux-x86_64"
-windows_folder = f"eva-creator-{tag}-windows-x86_64"
 assets = {
     "pck_asset": f"eva-creator-{tag}.pck",
     "linux_asset": f"{linux_folder}.tar.gz",
-    "windows_asset": f"{windows_folder}.zip",
     "launcher_linux_asset": "eva-creator-launcher-linux-x86_64.tar.gz",
-    "launcher_windows_asset": "eva-creator-launcher-windows-x86_64.zip",
 }
 
-lin, win = stage / "linux", stage / "windows"
+lin = stage / "linux"
 pack_tar(out / assets["linux_asset"], linux_folder,
          [lin / "eva-creator.x86_64", lin / "eva-creator.pck", *docs], "eva-creator.x86_64")
-pack_zip(out / assets["windows_asset"], windows_folder,
-         [win / "eva-creator.exe", win / "eva-creator.pck", *docs])
 shutil.copyfile(lin / "eva-creator.pck", out / assets["pck_asset"])
 
-llin, lwin = stage / "launcher-linux", stage / "launcher-windows"
+llin = stage / "launcher-linux"
 pack_tar(out / assets["launcher_linux_asset"], "eva-creator-launcher-linux-x86_64",
          [llin / "eva-creator-launcher.x86_64", llin / "eva-creator-launcher.pck", *docs],
          "eva-creator-launcher.x86_64")
-pack_zip(out / assets["launcher_windows_asset"], "eva-creator-launcher-windows-x86_64",
-         [lwin / "eva-creator-launcher.exe", lwin / "eva-creator-launcher.pck", *docs])
 
 meta = {
     "version": version,
@@ -151,10 +131,8 @@ meta = {
     "schema_version": 1,
     "pck_asset": assets["pck_asset"],
     "linux_asset": assets["linux_asset"],
-    "windows_asset": assets["windows_asset"],
     "launcher_version": launcher_version,
     "launcher_linux_asset": assets["launcher_linux_asset"],
-    "launcher_windows_asset": assets["launcher_windows_asset"],
 }
 (out / "release-meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
