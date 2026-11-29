@@ -89,9 +89,24 @@ func remove_node(node_id: String) -> bool:
 	return true
 
 
+static func is_valid_id(raw_id: String) -> bool:
+	var clean: String = raw_id.strip_edges()
+	if clean.is_empty():
+		return false
+	for i: int in range(clean.length()):
+		var code: int = clean.unicode_at(i)
+		var is_upper: bool = code >= 65 and code <= 90
+		var is_lower: bool = code >= 97 and code <= 122
+		var is_digit: bool = code >= 48 and code <= 57
+		var is_sep: bool = code == 95 or code == 45
+		if not (is_upper or is_lower or is_digit or is_sep):
+			return false
+	return true
+
+
 func rename_node(old_id: String, new_id: String) -> bool:
 	var clean: String = new_id.strip_edges()
-	if clean.is_empty() or clean == old_id or has_node(clean):
+	if not is_valid_id(clean) or clean == old_id or has_node(clean):
 		return false
 	var target: NodeDef = get_node_by_id(old_id)
 	if target == null:
@@ -103,6 +118,17 @@ func rename_node(old_id: String, new_id: String) -> bool:
 		if c.to_node == old_id:
 			c.to_node = clean
 	return true
+
+
+func remove_output_port_and_shift(node_id: String, removed_port: int) -> void:
+	for i: int in range(connections.size() - 1, -1, -1):
+		var c: ConnectionDef = connections[i]
+		if c.from_node == node_id:
+			if c.from_port == removed_port:
+				connections.remove_at(i)
+			elif c.from_port > removed_port:
+				c.from_port -= 1
+	prune_invalid_port_connections(node_id)
 
 
 func prune_invalid_port_connections(node_id: String) -> void:

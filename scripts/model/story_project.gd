@@ -77,6 +77,34 @@ func has_episode(episode_id: String) -> bool:
 	return get_episode(episode_id) != null
 
 
+func generate_episode_id(prefix: String = "episode") -> String:
+	var clean_prefix: String = prefix.strip_edges().to_lower()
+	if clean_prefix.is_empty() or not EpisodeDef.is_valid_id(clean_prefix):
+		clean_prefix = "episode"
+	var idx: int = 1
+	while idx < 10000:
+		var candidate: String = "%s_%02d" % [clean_prefix, idx]
+		if not has_episode(candidate):
+			return candidate
+		idx += 1
+	return "%s_%d" % [clean_prefix, episodes.size() + 1]
+
+
+func rename_episode(old_id: String, new_id: String) -> bool:
+	var clean: String = new_id.strip_edges()
+	if not EpisodeDef.is_valid_id(clean) or clean == old_id or has_episode(clean):
+		return false
+	var ep: EpisodeDef = get_episode(old_id)
+	if ep == null:
+		return false
+	ep.id = clean
+	for item_ep: EpisodeDef in episodes:
+		for nd: NodeDef in item_ep.nodes:
+			if nd.node_type == NodeDef.TYPE_END and nd.next_episode_id == old_id:
+				nd.next_episode_id = clean
+	return true
+
+
 func to_dict() -> Dictionary:
 	var actors_out: Array[Dictionary] = []
 	for a: ActorDef in actors:

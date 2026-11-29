@@ -33,19 +33,29 @@ static func export_to_dir(project: StoryProject, output_dir: String) -> Dictiona
 			return result
 
 	var written: Array[String] = []
+	var episode_stems: Dictionary[String, String] = _build_episode_stem_map(project)
 
 	var file_map: Dictionary = { }
-	file_map["%s/manifest.json" % base_dir] = _gen_manifest_json(project)
+	file_map["%s/manifest.json" % base_dir] = _gen_manifest_json(project, episode_stems)
 	file_map["%s/contract/scenario_contract.gd" % base_dir] = _gen_contract_gd(project)
 	file_map["%s/runtime/scenario_node.gd" % base_dir] = _gen_scenario_node_gd()
 	file_map["%s/runtime/scenario_state.gd" % base_dir] = _gen_scenario_state_gd()
-	file_map["%s/runtime/scenario_runner.gd" % base_dir] = _gen_scenario_runner_gd(project)
+	file_map["%s/runtime/scenario_runner.gd" % base_dir] = _gen_scenario_runner_gd(
+		project,
+		episode_stems,
+	)
 	file_map["%s/l10n/strings.csv" % base_dir] = _gen_strings_csv(project)
 	file_map["%s/l10n/strings.csv.import" % base_dir] = "[remap]\n\nimporter=\"keep\"\n"
 
+	var expected_ep_files: Dictionary[String, bool] = { }
 	for ep: EpisodeDef in project.episodes:
-		var ep_file: String = "%s/episodes/ep_%s.gd" % [base_dir, _sanitize_file_stem(ep.id)]
+		var stem: String = episode_stems[ep.id]
+		var fname: String = "ep_%s.gd" % stem
+		var ep_file: String = "%s/episodes/%s" % [base_dir, fname]
+		expected_ep_files[fname] = true
 		file_map[ep_file] = _gen_episode_gd(ep)
+
+	_cleanup_stale_episode_files("%s/episodes" % base_dir, expected_ep_files)
 
 	var sorted_paths: Array[String] = []
 	for path_str: String in file_map.keys():
@@ -71,16 +81,53 @@ static func export_to_dir(project: StoryProject, output_dir: String) -> Dictiona
 	return result
 
 
-static func _gen_manifest_json(project: StoryProject) -> String:
+static func _build_episode_stem_map(project: StoryProject) -> Dictionary[String, String]:
+	var stems: Dictionary[String, String] = { }
+	var used: Dictionary[String, bool] = { }
+	for ep: EpisodeDef in project.episodes:
+		if stems.has(ep.id):
+			continue
+		var base: String = _sanitize_file_stem(ep.id)
+		var candidate: String = base
+		var suffix: int = 2
+		while used.has(candidate):
+			candidate = "%s_%d" % [base, suffix]
+			suffix += 1
+		used[candidate] = true
+		stems[ep.id] = candidate
+	return stems
+
+
+static func _cleanup_stale_episode_files(
+	episodes_dir: String,
+	expected_files: Dictionary[String, bool],
+) -> void:
+	var abs_dir: String = ProjectSettings.globalize_path(episodes_dir)
+	var d: DirAccess = DirAccess.open(abs_dir)
+	if d == null:
+		return
+	var _lb: Error = d.list_dir_begin()
+	var item: String = d.get_next()
+	while not item.is_empty():
+		if not d.current_is_dir() and item.begins_with("ep_"):
+			if item.ends_with(".gd") and not expected_files.has(item):
+				var _rm: Error = DirAccess.remove_absolute(abs_dir.path_join(item))
+			elif item.ends_with(".gd.uid"):
+				var base_gd: String = item.substr(0, item.length() - 4)
+				if not expected_files.has(base_gd):
+					var _rm_uid: Error = DirAccess.remove_absolute(abs_dir.path_join(item))
+		item = d.get_next()
+	d.list_dir_end()
+
+
+static func _gen_manifest_json(
+	project: StoryProject,
+	episode_stems: Dictionary[String, String],
+) -> String:
 	var ep_list: Array[Dictionary] = []
 	for ep: EpisodeDef in project.episodes:
-		ep_list.append(
-			{
-				"id": ep.id,
-				"script": "episodes/ep_%s.gd" % _sanitize_file_stem(ep.id),
-				"title": ep.title,
-			}
-		)
+		var stem: String = episode_stems[ep.id]
+		ep_list.append({ "id": ep.id, "script": "episodes/ep_%s.gd" % stem, "title": ep.title })
 	var manifest: Dictionary = {
 		"episodes": ep_list,
 		"generator": GENERATOR_NAME,
@@ -102,7 +149,7 @@ static func _gen_contract_gd(project: StoryProject) -> String:
 	lines.append("enum Actor {")
 	lines.append("\tUNKNOWN = -1,")
 	var actor_entries: Array[Dictionary] = []
-	var seen_actor_enum: Dictionary = { }
+	var seen_actor_enum: Dictionary = { "UNKNOWN": true }
 	for i: int in range(project.actors.size()):
 		var a: ActorDef = project.actors[i]
 		var ename: String = _unique_enum_name(a.id, seen_actor_enum)
@@ -145,20 +192,20 @@ static func _gen_contract_gd(project: StoryProject) -> String:
 	lines.append("")
 
 	# Variable constants & schema maps
-	var seen_var_const: Dictionary = { }
+	var seen_var_const: Dictionary = { "TYPES": true, "DEFAULTS": true }
 	for v: VarDef in project.variables:
 		var cname: String = _unique_enum_name(v.id, seen_var_const)
 		lines.append("const VAR_%s: String = %s" % [cname, _gd_quote(v.id)])
 	if not project.variables.is_empty():
 		lines.append("")
 
-	lines.append("const VAR_TYPES: Dictionary = {")
+	lines.append("const VAR_TYPES: Dictionary[String, String] = {")
 	for v: VarDef in project.variables:
 		lines.append("\t%s: %s," % [_gd_quote(v.id), _gd_quote(v.var_type)])
 	lines.append("}")
 	lines.append("")
 
-	lines.append("const VAR_DEFAULTS: Dictionary = {")
+	lines.append("const VAR_DEFAULTS: Dictionary[String, String] = {")
 	for v: VarDef in project.variables:
 		lines.append("\t%s: %s," % [_gd_quote(v.id), _gd_quote(v.default_value)])
 	lines.append("}")
@@ -325,23 +372,27 @@ static func _gen_scenario_state_gd() -> String:
 class_name EvaScenarioState
 extends RefCounted
 
-const OPERATORS: PackedStringArray = ["==", "!=", ">=", "<=", ">", "<"]
+const TWO_CHAR_OPS: PackedStringArray = ["==", "!=", ">=", "<="]
+const ONE_CHAR_OPS: PackedStringArray = [">", "<"]
 
 var vars: Dictionary = {}
 var current_episode_id: String = ""
 var current_node_id: String = ""
 var history: Array[String] = []
 
-var _var_types: Dictionary = {}
+var _var_types: Dictionary[String, String] = {}
 var _defaults: Dictionary = {}
 
 
-func configure_schema(var_types: Dictionary, var_defaults: Dictionary) -> void:
-\t_var_types = var_types.duplicate(true)
+func configure_schema(
+\tvar_types: Dictionary[String, String],
+\tvar_defaults: Dictionary[String, String],
+) -> void:
+\t_var_types = var_types.duplicate()
 \t_defaults.clear()
 \tfor key_str: String in var_defaults.keys():
 \t\tvar vtype: String = get_var_type(key_str)
-\t\t_apply_op(_defaults, key_str, vtype, "=", str(var_defaults[key_str]))
+\t\t_apply_op(_defaults, key_str, vtype, "=", var_defaults[key_str])
 \treset()
 
 
@@ -405,13 +456,58 @@ func evaluate_condition(expr: String) -> bool:
 \tvar trimmed: String = expr.strip_edges()
 \tif trimmed.is_empty():
 \t\treturn true
-\tfor op_token: String in OPERATORS:
-\t\tvar idx: int = trimmed.find(op_token)
-\t\tif idx > 0:
-\t\t\tvar lhs_id: String = trimmed.substr(0, idx).strip_edges()
-\t\t\tvar rhs_raw: String = _strip_quotes(trimmed.substr(idx + op_token.length()).strip_edges())
-\t\t\treturn _compare(lhs_id, op_token, rhs_raw)
+\tvar found: Dictionary = _find_operator_outside_quotes(trimmed)
+\tvar idx: int = -1
+\tif found.has("index") and typeof(found["index"]) == TYPE_INT:
+\t\tvar idx_v: int = found["index"]
+\t\tidx = idx_v
+\tvar op_token: String = str(found["op"]) if found.has("op") else ""
+\tif idx > 0 and not op_token.is_empty():
+\t\tvar lhs_id: String = trimmed.substr(0, idx).strip_edges()
+\t\tvar rhs_raw: String = _strip_quotes(trimmed.substr(idx + op_token.length()).strip_edges())
+\t\treturn _compare(lhs_id, op_token, rhs_raw)
 \treturn false
+
+
+static func _find_operator_outside_quotes(text: String) -> Dictionary:
+\tvar in_double: bool = false
+\tvar in_single: bool = false
+\tvar length: int = text.length()
+\tvar i: int = 0
+\twhile i < length:
+\t\tvar ch: String = text[i]
+\t\tif in_double:
+\t\t\tif ch == "\\\\" and i + 1 < length:
+\t\t\t\ti += 2
+\t\t\t\tcontinue
+\t\t\tif ch == "\\"":
+\t\t\t\tin_double = false
+\t\t\ti += 1
+\t\t\tcontinue
+\t\tif in_single:
+\t\t\tif ch == "\\\\" and i + 1 < length:
+\t\t\t\ti += 2
+\t\t\t\tcontinue
+\t\t\tif ch == "'":
+\t\t\t\tin_single = false
+\t\t\ti += 1
+\t\t\tcontinue
+\t\tif ch == "\\"":
+\t\t\tin_double = true
+\t\t\ti += 1
+\t\t\tcontinue
+\t\tif ch == "'":
+\t\t\tin_single = true
+\t\t\ti += 1
+\t\t\tcontinue
+\t\tif i + 1 < length:
+\t\t\tvar pair: String = text.substr(i, 2)
+\t\t\tif TWO_CHAR_OPS.has(pair):
+\t\t\t\treturn {"index": i, "op": pair}
+\t\tif ONE_CHAR_OPS.has(ch):
+\t\t\treturn {"index": i, "op": ch}
+\t\ti += 1
+\treturn {"index": -1, "op": ""}
 
 
 func clone() -> EvaScenarioState:
@@ -536,14 +632,17 @@ static func _parse_bool(s: String) -> bool:
 """ % GENERATOR_VERSION
 
 
-static func _gen_scenario_runner_gd(project: StoryProject) -> String:
+static func _gen_scenario_runner_gd(
+	project: StoryProject,
+	episode_stems: Dictionary[String, String],
+) -> String:
 	var ep_match_lines: Array[String] = []
 	var default_ep_id: String = ""
 	for i: int in range(project.episodes.size()):
 		var ep: EpisodeDef = project.episodes[i]
 		if i == 0:
 			default_ep_id = ep.id
-		var stem: String = _sanitize_file_stem(ep.id)
+		var stem: String = episode_stems[ep.id]
 		ep_match_lines.append(
 			"\t\t%s:\n\t\t\treturn preload(\"../episodes/ep_%s.gd\").build()"
 			% [_gd_quote(ep.id), stem]
@@ -578,6 +677,7 @@ var _active_choice_next_ids: Array[String] = []
 var _undo_stack: Array[Dictionary] = []
 var _is_finished: bool = false
 var _waiting_mode: String = ""
+var _last_error: String = ""
 
 
 func _init() -> void:
@@ -605,6 +705,10 @@ func is_finished() -> bool:
 
 func get_waiting_mode() -> String:
 \treturn _waiting_mode
+
+
+func get_last_error() -> String:
+\treturn _last_error
 
 
 func get_mounted_episode_root() -> Node:
@@ -726,6 +830,7 @@ func reset() -> void:
 \t_nodes_by_id.clear()
 \t_is_finished = false
 \t_waiting_mode = ""
+\t_last_error = ""
 \tif _episode_root != null:
 \t\tremove_child(_episode_root)
 \t\t_episode_root.queue_free()
@@ -901,6 +1006,9 @@ func _emit_choices(ch: NodeLib.ChoiceNode) -> void:
 \t\t})
 \t\t_active_choice_next_ids.append(nxt)
 \tchoices_offered.emit(offered)
+\tif offered.is_empty():
+\t\t_last_error = "CHOICE '%s' has 0 available options" % ch.node_id
+\t\t_finish_scenario()
 
 
 func _resolve_text(text_key: String, fallback_ru: String, fallback_en: String) -> String:
@@ -1059,7 +1167,9 @@ static func _gen_episode_gd(ep: EpisodeDef) -> String:
 				lines.append("\t%s.node_id = %s" % [var_name, _gd_quote(nd.id)])
 				for c_idx: int in range(nd.choices.size()):
 					var opt: Dictionary = nd.choices[c_idx]
-					var oid: String = EvaJsonUtil.get_str(opt, "id", "opt_%d" % c_idx)
+					var oid: String = EvaJsonUtil.get_str(opt, "id", "").strip_edges()
+					if oid.is_empty():
+						oid = "opt_%d" % c_idx
 					var tkey: String = "%s.%s.%s" % [ep.id, nd.id, oid]
 					var tru: String = EvaJsonUtil.get_str(opt, "text_ru", "")
 					var ten: String = EvaJsonUtil.get_str(opt, "text_en", "")
@@ -1152,7 +1262,9 @@ static func _gen_strings_csv(project: StoryProject) -> String:
 			elif nd.node_type == NodeDef.TYPE_CHOICE:
 				for c_idx: int in range(nd.choices.size()):
 					var opt: Dictionary = nd.choices[c_idx]
-					var oid: String = EvaJsonUtil.get_str(opt, "id", "opt_%d" % c_idx)
+					var oid: String = EvaJsonUtil.get_str(opt, "id", "").strip_edges()
+					if oid.is_empty():
+						oid = "opt_%d" % c_idx
 					var key: String = "%s.%s.%s" % [ep.id, nd.id, oid]
 					var tru: String = EvaJsonUtil.get_str(opt, "text_ru", "")
 					var ten: String = EvaJsonUtil.get_str(opt, "text_en", "")

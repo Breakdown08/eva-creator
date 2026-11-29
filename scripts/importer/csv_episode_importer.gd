@@ -162,8 +162,15 @@ static func _populate_variables(proj: StoryProject, rows: Array[Dictionary]) -> 
 			var rhs: String = EvaJsonUtil.get_str(assign, "value", "")
 			if not vid.is_empty() and not seen.has(vid):
 				seen[vid] = true
-				var vtype: String = VarDef.TYPE_INT if rhs.is_valid_int() else VarDef.TYPE_STRING
-				var def_val: String = "0" if vtype == VarDef.TYPE_INT else ""
+				var low_rhs: String = rhs.strip_edges().to_lower()
+				var vtype: String = VarDef.TYPE_STRING
+				var def_val: String = ""
+				if low_rhs == "true" or low_rhs == "false":
+					vtype = VarDef.TYPE_BOOL
+					def_val = "false"
+				elif rhs.is_valid_int():
+					vtype = VarDef.TYPE_INT
+					def_val = "0"
 				proj.variables.append(VarDef.create(vid, vtype, def_val))
 
 
@@ -273,9 +280,24 @@ static func _build_episode_graph(
 				choice_rows.append(rows[i])
 				i += 1
 
+			var choice_var: String = ""
+			if not choice_rows.is_empty():
+				var first_assign: Dictionary = _extract_assignment_from_notes(
+					EvaJsonUtil.get_str(choice_rows[0], "notes", "")
+				)
+				choice_var = EvaJsonUtil.get_str(first_assign, "var_id", "")
+
 			var react_rows: Array[Dictionary] = []
 			var j: int = i
 			while j < total and not EvaJsonUtil.get_str(rows[j], "condition", "").is_empty():
+				var rcond: String = EvaJsonUtil.get_str(rows[j], "condition", "")
+				var rvar: String = EvaJsonUtil.get_str(
+					EvaConditionEval.parse_condition(rcond),
+					"var_id",
+					"",
+				)
+				if not choice_var.is_empty() and rvar != choice_var:
+					break
 				react_rows.append(rows[j])
 				j += 1
 
@@ -297,7 +319,11 @@ static func _build_episode_graph(
 			_connect_frontier(ep, frontier, choice_node_id)
 
 			var next_frontier: Array[Dictionary] = []
-			var paired_reactions: bool = react_rows.size() == choice_rows.size()
+			var matched_reactions: Array[Dictionary] = _match_choice_reactions(
+				choice_rows,
+				react_rows,
+			)
+			var paired_reactions: bool = matched_reactions.size() == choice_rows.size()
 			if paired_reactions:
 				i = j
 
@@ -324,7 +350,7 @@ static func _build_episode_graph(
 					tail_port = 0
 
 				if paired_reactions:
-					var rrow: Dictionary = react_rows[c_idx]
+					var rrow: Dictionary = matched_reactions[c_idx]
 					var sp_node: NodeDef = _make_speech_node(ep, rrow)
 					ep.nodes.append(sp_node)
 					var _c_sp: bool = ep.add_connection(tail_id, tail_port, sp_node.id, 0)
@@ -552,6 +578,43 @@ static func _connect_frontier(
 		var from_port: int = EvaJsonUtil.get_int(item, "port", 0)
 		if not from_id.is_empty():
 			var _ok: bool = ep.add_connection(from_id, from_port, target_id, 0)
+
+
+static func _match_choice_reactions(
+	choice_rows: Array[Dictionary],
+	react_rows: Array[Dictionary],
+) -> Array[Dictionary]:
+	if react_rows.size() != choice_rows.size() or react_rows.is_empty():
+		return []
+	var ordered: Array[Dictionary] = []
+	var used_indices: Dictionary[int, bool] = { }
+	for crow: Dictionary in choice_rows:
+		var assign: Dictionary = _extract_assignment_from_notes(
+			EvaJsonUtil.get_str(crow, "notes", "")
+		)
+		var expected_var: String = EvaJsonUtil.get_str(assign, "var_id", "")
+		var expected_val: String = EvaJsonUtil.get_str(assign, "value", "")
+		if expected_var.is_empty() or expected_val.is_empty():
+			return []
+		var found_idx: int = -1
+		for r_idx: int in range(react_rows.size()):
+			if used_indices.has(r_idx):
+				continue
+			var rcond: String = EvaJsonUtil.get_str(react_rows[r_idx], "condition", "")
+			var parsed: Dictionary = EvaConditionEval.parse_condition(rcond)
+			if (
+				EvaJsonUtil.get_bool(parsed, "valid", false)
+				and EvaJsonUtil.get_str(parsed, "op", "") == "=="
+				and EvaJsonUtil.get_str(parsed, "var_id", "") == expected_var
+				and EvaJsonUtil.get_str(parsed, "rhs", "") == expected_val
+			):
+				found_idx = r_idx
+				break
+		if found_idx < 0:
+			return []
+		used_indices[found_idx] = true
+		ordered.append(react_rows[found_idx])
+	return ordered
 
 
 static func _extract_assignment_from_notes(notes: String) -> Dictionary:

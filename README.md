@@ -57,7 +57,8 @@ scenario/
   - `variable_changed(var_id: String, new_value: String)`
   - `episode_changed(episode_id: String)`
   - `scenario_finished()`
-- **Methods:** `start(episode_id)`, `advance()`, `select_choice(index)`, `complete_command(result_vars)`, `step_back()`, `reset()`, `set_language(lang)`, `load_strings_csv(path)`.
+- **Methods:** `start(episode_id)`, `advance()`, `select_choice(index)`, `complete_command(result_vars)`, `step_back()`, `reset()`, `set_language(lang)`, `load_strings_csv(path)`, `get_last_error()`.
+- **Softlock protection:** If every option in a `CHOICE` node has a `condition` that evaluates to `false` at runtime, the runner records a diagnostic message in `get_last_error()`, emits `choices_offered([])`, and finishes cleanly via `scenario_finished` instead of hanging indefinitely.
 
 ## Getting Started
 

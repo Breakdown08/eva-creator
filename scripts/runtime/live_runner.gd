@@ -20,6 +20,7 @@ var _active_choice_next_ids: Array[String] = []
 var _undo_stack: Array[Dictionary] = []
 var _is_finished: bool = false
 var _waiting_mode: String = ""
+var _last_error: String = ""
 
 
 func bind_project(project: StoryProject) -> void:
@@ -46,6 +47,14 @@ func is_finished() -> bool:
 
 func get_waiting_mode() -> String:
 	return _waiting_mode
+
+
+func get_last_error() -> String:
+	return _last_error
+
+
+func can_step_back() -> bool:
+	return not _undo_stack.is_empty()
 
 
 func get_mounted_episode_root() -> Node:
@@ -142,6 +151,7 @@ func reset() -> void:
 	_nodes_by_id.clear()
 	_is_finished = false
 	_waiting_mode = ""
+	_last_error = ""
 	if _episode_root != null:
 		remove_child(_episode_root)
 		_episode_root.queue_free()
@@ -207,7 +217,9 @@ func _build_episode_node_tree(ep: EpisodeDef) -> Node:
 				var ch: EvaLiveNode.ChoiceNode = EvaLiveNode.ChoiceNode.new()
 				for i: int in range(nd.choices.size()):
 					var opt: Dictionary = nd.choices[i]
-					var opt_id: String = EvaJsonUtil.get_str(opt, "id", "opt_%d" % i)
+					var opt_id: String = EvaJsonUtil.get_str(opt, "id", "").strip_edges()
+					if opt_id.is_empty():
+						opt_id = "opt_%d" % i
 					ch.options.append(
 						{
 							"id": opt_id,
@@ -398,6 +410,9 @@ func _emit_choices(ch: EvaLiveNode.ChoiceNode) -> void:
 		)
 		_active_choice_next_ids.append(EvaJsonUtil.get_str(opt, "next_node_id", ""))
 	choices_offered.emit(offered)
+	if offered.is_empty():
+		_last_error = "CHOICE '%s' has 0 available options" % ch.node_id
+		_finish_scenario()
 
 
 func _finish_scenario() -> void:

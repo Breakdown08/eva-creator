@@ -1,7 +1,8 @@
 class_name EvaConditionEval
 extends RefCounted
 
-const OPERATORS: PackedStringArray = ["==", "!=", ">=", "<=", ">", "<"]
+const TWO_CHAR_OPS: PackedStringArray = ["==", "!=", ">=", "<="]
+const ONE_CHAR_OPS: PackedStringArray = [">", "<"]
 
 
 static func parse_condition(expr: String) -> Dictionary:
@@ -9,17 +10,62 @@ static func parse_condition(expr: String) -> Dictionary:
 	if trimmed.is_empty():
 		return { "valid": true, "empty": true, "var_id": "", "op": "", "rhs": "" }
 
-	for op_token: String in OPERATORS:
-		var idx: int = trimmed.find(op_token)
-		if idx > 0:
-			var lhs: String = trimmed.substr(0, idx).strip_edges()
-			var rhs: String = trimmed.substr(idx + op_token.length()).strip_edges()
-			if lhs.is_empty():
-				return { "valid": false, "empty": false, "var_id": "", "op": op_token, "rhs": rhs }
-			rhs = _strip_quotes(rhs)
-			return { "valid": true, "empty": false, "var_id": lhs, "op": op_token, "rhs": rhs }
+	var found: Dictionary = _find_operator_outside_quotes(trimmed)
+	var op_idx: int = EvaJsonUtil.get_int(found, "index", -1)
+	var op_token: String = EvaJsonUtil.get_str(found, "op", "")
+	if op_idx > 0 and not op_token.is_empty():
+		var lhs: String = trimmed.substr(0, op_idx).strip_edges()
+		var rhs: String = trimmed.substr(op_idx + op_token.length()).strip_edges()
+		if lhs.is_empty():
+			return { "valid": false, "empty": false, "var_id": "", "op": op_token, "rhs": rhs }
+		rhs = _strip_quotes(rhs)
+		return { "valid": true, "empty": false, "var_id": lhs, "op": op_token, "rhs": rhs }
 
 	return { "valid": false, "empty": false, "var_id": "", "op": "", "rhs": "" }
+
+
+static func _find_operator_outside_quotes(text: String) -> Dictionary:
+	var in_double: bool = false
+	var in_single: bool = false
+	var length: int = text.length()
+	var i: int = 0
+	while i < length:
+		var ch: String = text[i]
+		if in_double:
+			if ch == "\\" and i + 1 < length:
+				i += 2
+				continue
+			if ch == "\"":
+				in_double = false
+			i += 1
+			continue
+		if in_single:
+			if ch == "\\" and i + 1 < length:
+				i += 2
+				continue
+			if ch == "'":
+				in_single = false
+			i += 1
+			continue
+
+		if ch == "\"":
+			in_double = true
+			i += 1
+			continue
+		if ch == "'":
+			in_single = true
+			i += 1
+			continue
+
+		if i + 1 < length:
+			var pair: String = text.substr(i, 2)
+			if TWO_CHAR_OPS.has(pair):
+				return { "index": i, "op": pair }
+		if ONE_CHAR_OPS.has(ch):
+			return { "index": i, "op": ch }
+		i += 1
+
+	return { "index": -1, "op": "" }
 
 
 static func evaluate(expr: String, vars: Dictionary, var_types: Dictionary) -> bool:
@@ -107,7 +153,9 @@ static func apply_var_op(
 
 static func _strip_quotes(s: String) -> String:
 	if s.length() >= 2:
-		if (s.begins_with("\"") and s.ends_with("\"")) or (s.begins_with("'") and s.ends_with("'")):
+		if (
+			(s.begins_with("\"") and s.ends_with("\"")) or (s.begins_with("'") and s.ends_with("'"))
+		):
 			return s.substr(1, s.length() - 2)
 	return s
 
