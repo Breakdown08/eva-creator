@@ -10,12 +10,18 @@ var current: InstalledVersion = null
 var previous: InstalledVersion = null
 ## True only when the state was read completely from a valid primary state.json. A state from
 ## state.json.bak, a partly invalid file or a recovery is never trusted: the launcher deletes a
-## version directory only when a trusted state drops it during an install.
+## version directory only when a trusted state drops it during an install (see can_prune()).
 var trusted: bool = false
 ## state.json existed but could not be used as is (unreadable, empty or with invalid entries).
 var load_failed: bool = false
 ## Set by _parse_file() when an entry was dropped or promoted.
 var partial: bool = false
+## Versions installed in this session (record_install()).
+var _session_tags: PackedStringArray = PackedStringArray()
+## Session installs covered by a later successful save_to(): the state on disk is then the
+## launcher's own verified write, so these tags are trusted even if the session started untrusted
+## (first run, recovery). Versions found on disk or read from an untrusted state never are.
+var _saved_tags: PackedStringArray = PackedStringArray()
 
 
 static func backup_path(path: String) -> String:
@@ -76,8 +82,10 @@ static func _parse_file(path: String) -> LauncherState:
 	return state
 
 
-func can_prune() -> bool:
-	return trusted
+## True when the directory of `tag`, dropped by an install, may be deleted: the whole state is
+## trusted, or this session installed `tag` itself and saved the state afterwards.
+func can_prune(tag: String) -> bool:
+	return trusted or _saved_tags.has(tag)
 
 
 func to_dict() -> Dictionary:
@@ -102,9 +110,12 @@ func save_to(path: String) -> Error:
 	if not stored or _parse_file(tmp_path) == null:
 		return ERR_FILE_CANT_WRITE
 	var err: Error = DirAccess.rename_absolute(tmp_path, path)
-	if err == OK and DirAccess.copy_absolute(path, backup_path(path)) != OK:
+	if err != OK:
+		return err
+	_saved_tags = _session_tags.duplicate()
+	if DirAccess.copy_absolute(path, backup_path(path)) != OK:
 		push_warning("Could not back up launcher state: %s" % path)
-	return err
+	return OK
 
 
 ## Makes `entry` the current version, keeps the old current as previous.
@@ -118,6 +129,8 @@ func record_install(entry: InstalledVersion) -> PackedStringArray:
 	elif previous != null and previous.tag == entry.tag:
 		previous = null
 	current = entry
+	if not _session_tags.has(entry.tag):
+		var _recorded: bool = _session_tags.append(entry.tag)
 	return removed
 
 

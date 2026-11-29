@@ -47,6 +47,9 @@ func _run() -> void:
 	_test_backup_scenario_a()
 	_test_backup_scenario_b()
 	_test_backup_scenario_c()
+	_test_first_session_rotation()
+	_test_recovered_session_keeps_orphans()
+	_test_unsaved_install_not_trusted()
 	_test_http_errors()
 	_test_launch_command()
 	_test_safe_paths()
@@ -428,7 +431,7 @@ func _test_state_persistence() -> void:
 	var broken: LauncherState = LauncherState.load_from(path)
 	_expect(broken.load_failed, "persist: corrupt -> load_failed")
 	_expect(
-		not broken.trusted and not broken.can_prune(),
+		not broken.trusted and not broken.can_prune("v0.2.0"),
 		"persist: corrupt state is never trusted",
 	)
 	_expect(LauncherFs.write_bytes(path, PackedByteArray()), "persist: empty file written")
@@ -478,7 +481,7 @@ func _test_state_backup() -> void:
 		"backup: .bak used for content",
 	)
 	_expect(not restored.trusted and restored.load_failed, "backup: .bak state is never trusted")
-	_expect(not restored.can_prune(), "backup: .bak state cannot prune")
+	_expect(not restored.can_prune("v0.1.1"), "backup: .bak state cannot prune")
 
 
 ## Simulates the launcher start: load, reconcile with disk, clean temp dirs.
@@ -635,6 +638,64 @@ func _test_backup_scenario_c() -> void:
 	installer.free()
 
 
+## [m-17] Fresh HOME, one launcher run: v0.1.1, then updates to v0.2.0 and v0.3.3 -> only the
+## current and previous versions stay (the session trusts what it installed and saved itself).
+func _test_first_session_rotation() -> void:
+	var installer: LauncherInstaller = _new_installer(_tmp.path_join("дом пользователя/m17"))
+	var state: LauncherState = _start(installer)
+	_expect(not state.trusted, "m-17: first run starts untrusted")
+	for tag: String in ["v0.1.1", "v0.2.0", "v0.3.3"]:
+		_install(installer, state, tag)
+	var dirs: PackedStringArray = LauncherFs.list_dirs(installer.versions_dir())
+	dirs.sort()
+	_expect(
+		dirs == PackedStringArray(["v0.2.0", "v0.3.3"]),
+		"m-17: only current and previous kept (%s)" % ",".join(dirs),
+	)
+	_expect(state.current.tag == "v0.3.3" and state.previous.tag == "v0.2.0", "m-17: state rotated")
+	var reloaded: LauncherState = _start(installer)
+	_expect(
+		reloaded.trusted and reloaded.current.tag == "v0.3.3",
+		"m-17: next run loads a trusted state",
+	)
+	installer.free()
+
+
+## [m-17] A recovered session deletes only versions it installed itself; versions it found on
+## disk stay (the invariant: never delete what no trusted state referenced).
+func _test_recovered_session_keeps_orphans() -> void:
+	var installer: LauncherInstaller = _new_installer(_tmp.path_join("m17_recovered"))
+	_make_install(installer.base_dir, "v0.2.0", false)
+	_make_install(installer.base_dir, "v0.3.3", false)
+	_expect(
+		LauncherFs.write_bytes(installer.state_path(), PackedByteArray()),
+		"m-17 recovered: empty state",
+	)
+	var state: LauncherState = _start(installer)
+	_expect(state.save_to(installer.state_path()) == OK, "m-17 recovered: repaired state saved")
+	_install(installer, state, "v0.4.0")
+	_install(installer, state, "v0.4.1")
+	_install(installer, state, "v0.5.0")
+	var dirs: PackedStringArray = LauncherFs.list_dirs(installer.versions_dir())
+	dirs.sort()
+	_expect(
+		dirs == PackedStringArray(["v0.2.0", "v0.3.3", "v0.4.1", "v0.5.0"]),
+		"m-17 recovered: disk versions kept, own v0.4.0 dropped (%s)" % ",".join(dirs),
+	)
+	installer.free()
+
+
+func _test_unsaved_install_not_trusted() -> void:
+	var path: String = _tmp.path_join("m17_unsaved/state.json")
+	_expect(LauncherFs.ensure_dir(path.get_base_dir()), "m-17 unsaved: dir")
+	var state: LauncherState = LauncherState.new()
+	var _r1: PackedStringArray = state.record_install(_entry("v0.1.1"))
+	_expect(not state.can_prune("v0.1.1"), "m-17 unsaved: install without save is not trusted")
+	_expect(state.save_to(path) == OK, "m-17 unsaved: saved")
+	_expect(state.can_prune("v0.1.1"), "m-17 unsaved: own saved install is trusted")
+	_expect(not state.can_prune("v0.0.9"), "m-17 unsaved: unknown version is not trusted")
+
+
 func _make_install(base: String, tag: String, full: bool) -> void:
 	var dir: String = base.path_join("versions").path_join(tag)
 	if full:
@@ -702,7 +763,10 @@ func _test_state_recovery() -> void:
 			"recovery: previous detected",
 		)
 		_expect(state.previous.kind == LauncherConfig.KIND_PCK, "recovery: pck install detected")
-		_expect(not state.can_prune(), "recovery: recovered state not trusted for pruning")
+		_expect(
+			not state.can_prune("v0.1.1") and not state.can_prune("v0.2.0"),
+			"recovery: recovered state not trusted for pruning",
+		)
 		installer.clean_temp_dirs()
 		_expect(
 			DirAccess.dir_exists_absolute(installer.version_dir("v0.0.9")),

@@ -170,15 +170,18 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 
 
 ## Records a verified install in the state, saves it and deletes the version it displaced, but
-## only when the state is trusted (the invariant: never delete a directory a trusted state did
-## not reference).
+## only when that version is trusted (the invariant: never delete a directory a trusted state did
+## not reference). A first run or a recovered session trusts the versions it installed and saved
+## itself, so several updates in one session keep only the current and previous versions.
 func commit_install(state: LauncherState, entry: InstalledVersion) -> Error:
 	var dropped: PackedStringArray = state.record_install(entry)
 	clean_temp_dirs()
-	if state.can_prune():
-		for tag: String in dropped:
-			if not state.referenced_tags().has(tag) and not _remove(version_dir(tag)):
-				push_warning("Old version will stay on disk: %s" % tag)
+	for tag: String in dropped:
+		if (
+			state.can_prune(tag) and not state.referenced_tags().has(tag)
+			and not _remove(version_dir(tag))
+		):
+			push_warning("Old version will stay on disk: %s" % tag)
 	return state.save_to(state_path())
 
 
