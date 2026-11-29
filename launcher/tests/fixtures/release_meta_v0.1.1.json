@@ -1,0 +1,10 @@
+{
+  "version": "0.1.1",
+  "tag": "v0.1.1",
+  "channel": "stable",
+  "godot_version": "4.7.2",
+  "schema_version": 1,
+  "pck_asset": "eva-creator-v0.1.1.pck",
+  "linux_asset": "eva-creator-v0.1.1-linux-x86_64.tar.gz",
+  "windows_asset": "eva-creator-v0.1.1-windows-x86_64.zip"
+}

@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "tag": "v0.2.0",
+  "channel": "stable",
+  "godot_version": "4.7.2",
+  "schema_version": 1,
+  "pck_asset": "eva-creator-v0.2.0.pck",
+  "linux_asset": "eva-creator-v0.2.0-linux-x86_64.tar.gz",
+  "windows_asset": "eva-creator-v0.2.0-windows-x86_64.zip",
+  "launcher_version": "1.0.0",
+  "launcher_linux_asset": "eva-creator-launcher-linux-x86_64.tar.gz",
+  "launcher_windows_asset": "eva-creator-launcher-windows-x86_64.zip"
+}

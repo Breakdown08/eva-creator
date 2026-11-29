@@ -1,0 +1,70 @@
+[
+  {
+    "tag_name": "v0.3.0-dev.2",
+    "name": "Eva Creator v0.3.0-dev.2",
+    "body": "Dev build notes",
+    "draft": false,
+    "prerelease": true,
+    "html_url": "https://example.invalid/releases/v0.3.0-dev.2",
+    "published_at": "2026-12-05T10:00:00Z",
+    "assets": [
+      {"name": "release-meta.json", "browser_download_url": "https://example.invalid/dev2/release-meta.json"},
+      {"name": "SHA256SUMS", "browser_download_url": "https://example.invalid/dev2/SHA256SUMS"},
+      {"name": "eva-creator-v0.3.0-dev.2.pck", "browser_download_url": "https://example.invalid/dev2/eva-creator-v0.3.0-dev.2.pck"}
+    ]
+  },
+  {
+    "tag_name": "v0.2.1",
+    "name": "Unpublished draft",
+    "body": "",
+    "draft": true,
+    "prerelease": false,
+    "published_at": null,
+    "assets": [
+      {"name": "release-meta.json", "browser_download_url": "https://example.invalid/draft/release-meta.json"},
+      {"name": "SHA256SUMS", "browser_download_url": "https://example.invalid/draft/SHA256SUMS"}
+    ]
+  },
+  {
+    "tag_name": "v0.9.0",
+    "name": "Release without launcher metadata",
+    "body": "no meta",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-01T10:00:00Z",
+    "assets": [
+      {"name": "eva-creator-v0.9.0.pck", "browser_download_url": "https://example.invalid/v090/eva-creator-v0.9.0.pck"}
+    ]
+  },
+  {
+    "tag_name": "v0.2.0",
+    "name": "Eva Creator v0.2.0",
+    "body": "Лаунчер и быстрые обновления",
+    "draft": false,
+    "prerelease": false,
+    "html_url": "https://example.invalid/releases/v0.2.0",
+    "published_at": "2026-11-30T10:00:00Z",
+    "assets": [
+      {"name": "release-meta.json", "browser_download_url": "https://example.invalid/v020/release-meta.json"},
+      {"name": "SHA256SUMS", "browser_download_url": "https://example.invalid/v020/SHA256SUMS"},
+      {"name": "eva-creator-v0.2.0.pck", "browser_download_url": "https://example.invalid/v020/eva-creator-v0.2.0.pck"},
+      {"name": "eva-creator-v0.2.0-linux-x86_64.tar.gz", "browser_download_url": "https://example.invalid/v020/eva-creator-v0.2.0-linux-x86_64.tar.gz"},
+      {"name": "eva-creator-v0.2.0-windows-x86_64.zip", "browser_download_url": "https://example.invalid/v020/eva-creator-v0.2.0-windows-x86_64.zip"},
+      {"name": "broken-asset-without-url"}
+    ]
+  },
+  {
+    "tag_name": "v0.1.1",
+    "name": "Eva Creator v0.1.1",
+    "body": "Hotfix",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-11-29T10:00:00Z",
+    "assets": [
+      {"name": "release-meta.json", "browser_download_url": "https://example.invalid/v011/release-meta.json"},
+      {"name": "SHA256SUMS", "browser_download_url": "https://example.invalid/v011/SHA256SUMS"}
+    ]
+  },
+  42,
+  {"name": "release without tag"}
+]
