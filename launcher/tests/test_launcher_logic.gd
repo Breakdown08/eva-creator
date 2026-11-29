@@ -11,6 +11,9 @@ var _failures: Array[String] = []
 var _fixtures: String = "res://tests/fixtures"
 var _tmp: String = ""
 var _installer_suite_finished: bool = false
+var _stall_pump_running: bool = false
+var _stall_max_gap_usec: int = 0
+var _stall_peers: Array[StreamPeerTCP] = []
 
 
 func _initialize() -> void:
@@ -33,6 +36,13 @@ func _run() -> void:
 	_test_sha256sums()
 	_test_state_and_rollback()
 	_test_state_persistence()
+	_test_state_backup()
+	_test_state_recovery()
+	_test_safe_delete()
+	_test_archive_links()
+	_test_labels()
+	_test_markdown()
+	await _test_stall_watchdog()
 	_test_stale_dirs()
 	_test_http_errors()
 	_test_launch_command()
@@ -41,7 +51,7 @@ func _run() -> void:
 	_test_tar_extraction()
 	await _test_installer_offline()
 	_expect(_installer_suite_finished, "installer: async suite ran to completion")
-	_expect(LauncherFs.remove_recursive(_tmp), "temp dir removed")
+	_expect(LauncherFs.remove_tree(_tmp, "user://"), "temp dir removed")
 
 	if _failures.is_empty():
 		print("LAUNCHER LOGIC SUITE PASSED: %d checks OK, 0 failures." % _passed)
@@ -64,6 +74,13 @@ func _fixture_text(file_name: String) -> String:
 	return FileAccess.get_file_as_string(_fixtures.path_join(file_name))
 
 
+func _find(releases: Array[ReleaseInfo], tag: String) -> ReleaseInfo:
+	for info: ReleaseInfo in releases:
+		if info.tag == tag:
+			return info
+	return null
+
+
 func _fixture_releases() -> Array[ReleaseInfo]:
 	return LauncherLogic.parse_releases(_fixture_text("releases.json")).releases
 
@@ -79,7 +96,7 @@ func _test_parse_releases() -> void:
 		list.releases.size() == 5,
 		"releases: 5 tagged releases (got %d)" % list.releases.size(),
 	)
-	var v020: ReleaseInfo = LauncherLogic.find_release(list.releases, "v0.2.0")
+	var v020: ReleaseInfo = _find(list.releases, "v0.2.0")
 	_expect(v020 != null, "releases: v0.2.0 found")
 	if v020 != null:
 		_expect(v020.assets.size() == 5, "releases: asset without URL skipped")
@@ -89,7 +106,7 @@ func _test_parse_releases() -> void:
 			== "https://example.invalid/v020/eva-creator-v0.2.0.pck",
 			"releases: asset URL mapped",
 		)
-	var draft: ReleaseInfo = LauncherLogic.find_release(list.releases, "v0.2.1")
+	var draft: ReleaseInfo = _find(list.releases, "v0.2.1")
 	_expect(
 		draft != null and draft.draft and draft.published_at.is_empty(),
 		"releases: draft with null date",
@@ -405,7 +422,14 @@ func _test_state_persistence() -> void:
 		LauncherFs.write_bytes(path, "{broken".to_utf8_buffer()),
 		"persist: corrupt file written",
 	)
-	_expect(LauncherState.load_from(path).current == null, "persist: corrupt -> defaults")
+	var broken: LauncherState = LauncherState.load_from(path)
+	_expect(broken.current == null and broken.load_failed, "persist: corrupt -> load_failed")
+	_expect(
+		not broken.trusted and not broken.can_prune(),
+		"persist: corrupt state is never trusted",
+	)
+	_expect(LauncherFs.write_bytes(path, PackedByteArray()), "persist: empty file written")
+	_expect(LauncherState.load_from(path).load_failed, "persist: empty file -> load_failed")
 	var unsafe: String = JSON.stringify(
 		{
 			"current": { "tag": "../../etc", "kind": "pck", "launch_file": "x.pck" },
@@ -424,6 +448,386 @@ func _test_state_persistence() -> void:
 		sanitized.channel == LauncherConfig.CHANNEL_STABLE,
 		"persist: unknown channel -> stable",
 	)
+
+
+func _test_state_backup() -> void:
+	var path: String = _tmp.path_join("backup/state.json")
+	_expect(LauncherFs.ensure_dir(path.get_base_dir()), "backup: dir")
+	var state: LauncherState = LauncherState.new()
+	var _r1: PackedStringArray = state.record_install(_entry("v0.1.1"))
+	_expect(state.save_to(path) == OK, "backup: first save")
+	_expect(
+		not FileAccess.file_exists(LauncherState.backup_path(path)),
+		"backup: none after first save",
+	)
+	var _r2: PackedStringArray = state.record_install(_entry("v0.2.0"))
+	_expect(state.save_to(path) == OK, "backup: second save")
+	var bak: LauncherState = LauncherState.load_from(LauncherState.backup_path(path))
+	_expect(
+		bak.current != null and bak.current.tag == "v0.1.1",
+		"backup: previous valid state kept as .bak",
+	)
+	_expect(
+		LauncherFs.write_bytes(path, "{\"current\": {\"tag\": \"v0.1".to_utf8_buffer()),
+		"backup: truncate",
+	)
+	var restored: LauncherState = LauncherState.load_from(path)
+	_expect(
+		restored.current != null and restored.current.tag == "v0.1.1",
+		"backup: truncated state -> .bak",
+	)
+	_expect(restored.trusted and not restored.load_failed, "backup: .bak state trusted")
+	_expect(LauncherFs.write_bytes(path, "{}".to_utf8_buffer()), "backup: empty object")
+	_expect(state.save_to(path) == OK, "backup: save over empty object")
+	var still: LauncherState = LauncherState.load_from(LauncherState.backup_path(path))
+	_expect(still.current == null, "backup: .bak replaced only by a parsable state")
+
+
+func _make_install(base: String, tag: String, full: bool) -> void:
+	var dir: String = base.path_join("versions").path_join(tag)
+	if full:
+		var root: String = dir.path_join("eva-creator-%s-linux-x86_64" % tag)
+		var _a: bool = LauncherFs.write_bytes(
+			root.path_join("eva-creator.x86_64"),
+			PackedByteArray([1]),
+		)
+		var _b: bool = LauncherFs.write_bytes(
+			root.path_join("eva-creator.pck"),
+			PackedByteArray([1]),
+		)
+	else:
+		var _c: bool = LauncherFs.write_bytes(
+			dir.path_join("eva-creator.x86_64"),
+			PackedByteArray([1]),
+		)
+		var _d: bool = LauncherFs.write_bytes(
+			dir.path_join("eva-creator.pck"),
+			PackedByteArray([1]),
+		)
+
+
+## [M-11] A corrupted/empty state.json must not delete installed versions.
+func _test_state_recovery() -> void:
+	var base: String = _tmp.path_join("recovery")
+	var installer: LauncherInstaller = LauncherInstaller.new()
+	installer.base_dir = base
+	installer.platform = LauncherConfig.PLATFORM_LINUX
+	installer.runner_source = "/opt/launcher/eva-creator-launcher.x86_64"
+	_make_install(base, "v0.1.1", false)
+	_make_install(base, "v0.2.0", true)
+	_expect(LauncherFs.ensure_dir(base.path_join("versions/v0.0.9")), "recovery: junk dir")
+	_expect(
+		LauncherFs.ensure_dir(base.path_join("versions/.staging-v0.3.0")),
+		"recovery: leftover staging",
+	)
+	for content: String in [
+		"{\"current\": {\"tag\": \"v0.1",
+		"",
+		"{\"current\": {\"tag\": \"../x\"}}",
+	]:
+		_expect(
+			LauncherFs.write_bytes(installer.state_path(), content.to_utf8_buffer()),
+			"recovery: state written",
+		)
+		var state: LauncherState = LauncherState.load_from(installer.state_path())
+		installer.prune_versions(state)
+		_expect(
+			DirAccess.dir_exists_absolute(installer.version_dir("v0.1.1")),
+			"recovery: v0.1.1 kept ('%s')" % content,
+		)
+		_expect(
+			DirAccess.dir_exists_absolute(installer.version_dir("v0.2.0")),
+			"recovery: v0.2.0 kept ('%s')" % content,
+		)
+		_expect(installer.recover_state(state), "recovery: recovered ('%s')" % content)
+		_expect(
+			state.current != null and state.current.tag == "v0.2.0",
+			"recovery: newest is current",
+		)
+		_expect(state.current.kind == LauncherConfig.KIND_FULL, "recovery: full build detected")
+		_expect(
+			state.previous != null and state.previous.tag == "v0.1.1",
+			"recovery: previous detected",
+		)
+		_expect(state.previous.kind == LauncherConfig.KIND_PCK, "recovery: pck install detected")
+		_expect(not state.can_prune(), "recovery: recovered state not trusted for pruning")
+		installer.prune_versions(state)
+		_expect(
+			DirAccess.dir_exists_absolute(installer.version_dir("v0.0.9")),
+			"recovery: unknown dir kept",
+		)
+	_expect(
+		not DirAccess.dir_exists_absolute(installer.version_dir(".staging-v0.3.0")),
+		"recovery: leftovers removed",
+	)
+	var launch: LaunchCommand = LauncherLogic.build_launch_command(
+		LauncherState.load_from(installer.state_path()).current,
+		"",
+	)
+	_expect(not launch.error.is_empty(), "recovery: broken state alone cannot launch")
+	installer.free()
+
+
+## [M-12] Deletion never follows symlinks and never leaves the given root.
+func _test_safe_delete() -> void:
+	if OS.get_name() != "Linux":
+		return
+	var outside: String = ProjectSettings.globalize_path(_tmp.path_join("outside"))
+	var canary: String = outside.path_join("Документы/story.json")
+	_expect(LauncherFs.write_bytes(canary, "keep".to_utf8_buffer()), "delete: canary")
+	var root: String = _tmp.path_join("root")
+	var tree: String = ProjectSettings.globalize_path(root.path_join("versions/v1"))
+	_expect(LauncherFs.write_bytes(tree.path_join("a.txt"), PackedByteArray([1])), "delete: tree")
+	var output: Array = []
+	var _l1: int = OS.execute(
+		"ln",
+		PackedStringArray(["-s", outside, tree.path_join("userdocs")]),
+		output,
+	)
+	var _l2: int = OS.execute(
+		"ln",
+		PackedStringArray(["-s", canary, tree.path_join("file-link")]),
+		output,
+	)
+	var _l3: int = OS.execute(
+		"ln",
+		PackedStringArray(
+			["-s", outside, ProjectSettings.globalize_path(root.path_join("versions/v2"))]
+		),
+		output,
+	)
+	_expect(LauncherFs.is_link(tree.path_join("userdocs")), "delete: link created")
+	_expect(
+		LauncherFs.find_link(ProjectSettings.globalize_path(root)) != "",
+		"delete: find_link sees links",
+	)
+	_expect(
+		LauncherFs.remove_tree(root.path_join("versions/v1"), root),
+		"delete: tree with links removed",
+	)
+	_expect(
+		LauncherFs.remove_tree(root.path_join("versions/v2"), root),
+		"delete: top-level link removed",
+	)
+	_expect(FileAccess.get_file_as_string(canary) == "keep", "delete: canary outside survived")
+	_expect(not LauncherFs.remove_tree(outside, root), "delete: path outside root refused")
+	_expect(
+		not LauncherFs.remove_tree(root.path_join("../outside"), root),
+		"delete: '..' escape refused",
+	)
+	_expect(not LauncherFs.remove_tree(root, root), "delete: root itself refused")
+	var _l4: int = OS.execute(
+		"ln",
+		PackedStringArray(["-s", outside, ProjectSettings.globalize_path(root.path_join("hop"))]),
+		output,
+	)
+	_expect(
+		not LauncherFs.remove_tree(root.path_join("hop/Документы"), root),
+		"delete: path through a link refused",
+	)
+	_expect(FileAccess.file_exists(canary), "delete: canary still there")
+
+
+## [M-12] Archives with links are rejected before anything is written outside staging.
+func _test_archive_links() -> void:
+	var zip_link: String = LauncherFs.zip_symlink_entry(_fixtures.path_join("symlink.zip"))
+	_expect(zip_link == "eva/link", "archive: zip symlink entry detected (%s)" % zip_link)
+	var zip_error: String = LauncherFs.extract_archive(
+		_fixtures.path_join("symlink.zip"),
+		_tmp.path_join("zip_link_out"),
+	)
+	_expect(zip_error.contains("ссылк"), "archive: zip with symlink rejected (%s)" % zip_error)
+	_expect(
+		not DirAccess.dir_exists_absolute(_tmp.path_join("zip_link_out/eva")),
+		"archive: zip not extracted",
+	)
+	if OS.get_name() != "Linux":
+		return
+	var src: String = ProjectSettings.globalize_path(_tmp.path_join("tar_link_src"))
+	var outside: String = ProjectSettings.globalize_path(_tmp.path_join("tar_outside"))
+	_expect(
+		LauncherFs.write_bytes(outside.path_join("canary.txt"), "keep".to_utf8_buffer()),
+		"archive: canary",
+	)
+	_expect(
+		LauncherFs.write_bytes(src.path_join("eva/eva-creator.x86_64"), PackedByteArray([1])),
+		"archive: src",
+	)
+	var output: Array = []
+	var _l: int = OS.execute(
+		"ln",
+		PackedStringArray(["-s", outside, src.path_join("eva/link")]),
+		output,
+	)
+	var archive: String = ProjectSettings.globalize_path(_tmp.path_join("link.tar.gz"))
+	var code: int = OS.execute(
+		"tar",
+		PackedStringArray(["-czf", archive, "-C", src, "eva"]),
+		output,
+		true,
+	)
+	_expect(code == 0, "archive: tar with symlink created")
+	var tar_error: String = LauncherFs.extract_archive(archive, _tmp.path_join("tar_link_out"))
+	_expect(tar_error.contains("ссылк"), "archive: tar with symlink rejected (%s)" % tar_error)
+	_expect(
+		not DirAccess.dir_exists_absolute(_tmp.path_join("tar_link_out/eva")),
+		"archive: tar not extracted",
+	)
+	var hard_src: String = ProjectSettings.globalize_path(_tmp.path_join("tar_hard_src"))
+	_expect(
+		LauncherFs.write_bytes(hard_src.path_join("eva/a.bin"), PackedByteArray([1])),
+		"archive: hard src",
+	)
+	var _h: int = OS.execute(
+		"ln",
+		PackedStringArray([hard_src.path_join("eva/a.bin"), hard_src.path_join("eva/b.bin")]),
+		output,
+	)
+	var hard_archive: String = ProjectSettings.globalize_path(_tmp.path_join("hard.tar.gz"))
+	var _t: int = OS.execute(
+		"tar",
+		PackedStringArray(["-czf", hard_archive, "-C", hard_src, "eva"]),
+		output,
+		true,
+	)
+	_expect(
+		not LauncherFs.extract_archive(hard_archive, _tmp.path_join("hard_out")).is_empty(),
+		"archive: hardlink rejected",
+	)
+	_expect(
+		FileAccess.get_file_as_string(outside.path_join("canary.txt")) == "keep",
+		"archive: canary intact",
+	)
+
+
+func _test_labels() -> void:
+	var latest: ReleaseInfo = ReleaseInfo.new()
+	latest.tag = "v0.2.0"
+	_expect(
+		LauncherLogic.install_action(null, null) == LauncherLogic.InstallAction.NONE,
+		"label: nothing",
+	)
+	_expect(
+		LauncherLogic.install_action(null, latest) == LauncherLogic.InstallAction.INSTALL,
+		"label: install",
+	)
+	_expect(
+		LauncherLogic.install_action(_entry("v0.1.1"), latest) == LauncherLogic.InstallAction.UPDATE,
+		"label: update",
+	)
+	_expect(
+		LauncherLogic.install_action(_entry("v0.2.0"), latest)
+		== LauncherLogic.InstallAction.REINSTALL,
+		"label: reinstall",
+	)
+	var newer: LauncherLogic.InstallAction = LauncherLogic.install_action(
+		_entry("v0.3.0-dev.1"),
+		latest,
+	)
+	_expect(newer == LauncherLogic.InstallAction.NEWER_INSTALLED, "label: never offer a downgrade")
+	_expect(
+		LauncherLogic.install_button_text(newer, "v0.2.0") == "Установлена новейшая версия",
+		"label: newest installed text",
+	)
+	var state: LauncherState = LauncherState.new()
+	_expect(LauncherLogic.rollback_button_text(state).is_empty(), "label: no rollback")
+	var _r1: PackedStringArray = state.record_install(_entry("v0.1.1"))
+	var _r2: PackedStringArray = state.record_install(_entry("v0.2.0"))
+	_expect(
+		LauncherLogic.rollback_button_text(state) == "Откатить на v0.1.1",
+		"label: roll back to older",
+	)
+	var _rb: bool = state.rollback()
+	_expect(
+		LauncherLogic.rollback_button_text(state) == "Вернуться на v0.2.0",
+		"label: return to newer",
+	)
+
+
+func _test_markdown() -> void:
+	var md: String = "## Fixed\r\n- **CSV** import of `[x]` keys\n  * nested *item*\nSee [notes](https://example.invalid) [b]raw[/b]"
+	var bb: String = LauncherLogic.markdown_to_bbcode(md)
+	var lines: PackedStringArray = bb.split("\n")
+	_expect(lines.size() == 4, "md: 4 lines (%d)" % lines.size())
+	_expect(lines[0] == "[font_size=26][b]Fixed[/b][/font_size]", "md: heading (%s)" % lines[0])
+	_expect(
+		lines[1] == "• [b]CSV[/b] import of [code][lb]x[rb][/code] keys",
+		"md: bold, code (%s)" % lines[1],
+	)
+	_expect(lines[2] == "    • nested [i]item[/i]", "md: nested list, italic (%s)" % lines[2])
+	_expect(
+		lines[3] == "See notes [lb]b[rb]raw[lb]/b[rb]",
+		"md: link text, BBCode escaped (%s)" % lines[3],
+	)
+	var label: RichTextLabel = RichTextLabel.new()
+	label.bbcode_enabled = true
+	label.text = bb
+	_expect(label.get_parsed_text().contains("[b]raw[/b]"), "md: escaped BBCode shown literally")
+	_expect(not label.get_parsed_text().contains("**"), "md: no raw markdown left")
+	label.free()
+	_expect(LauncherLogic.markdown_to_bbcode("").is_empty(), "md: empty")
+
+
+## [M-13] A stalled download is aborted by the watchdog without freezing the main loop.
+func _test_stall_watchdog() -> void:
+	var server: TCPServer = TCPServer.new()
+	_expect(server.listen(0, "127.0.0.1") == OK, "stall: server listening")
+	var http: LauncherHttp = LauncherHttp.new()
+	http.stall_timeout_msec = 1500
+	root.add_child(http)
+	await process_frame
+	_stall_peers.clear()
+	_stall_pump_running = true
+	_stall_max_gap_usec = 0
+	_pump_stalled_server(server)
+	var started: int = Time.get_ticks_msec()
+	var url: String = "http://127.0.0.1:%d/eva-creator.pck" % server.get_local_port()
+	var response: HttpResponse = await http.get_url(
+		url,
+		LauncherConfig.ACCEPT_BINARY,
+		_tmp.path_join("stalled.pck"),
+	)
+	var elapsed: int = Time.get_ticks_msec() - started
+	await process_frame
+	await process_frame
+	_stall_pump_running = false
+	_expect(
+		response.result == HTTPRequest.RESULT_TIMEOUT,
+		"stall: aborted with timeout (result %d)" % response.result,
+	)
+	_expect(
+		elapsed >= 1500 and elapsed < 6000,
+		"stall: aborted after the watchdog (%d ms)" % elapsed,
+	)
+	_expect(
+		_stall_max_gap_usec < 250000,
+		"stall: frames kept coming, max gap %d ms" % (_stall_max_gap_usec / 1000),
+	)
+	_expect(
+		not LauncherLogic.describe_http_error(response, 0.0).is_empty(),
+		"stall: user-facing message",
+	)
+	server.stop()
+	http.queue_free()
+
+
+func _pump_stalled_server(server: TCPServer) -> void:
+	var last: int = Time.get_ticks_usec()
+	while _stall_pump_running:
+		await process_frame
+		var now: int = Time.get_ticks_usec()
+		_stall_max_gap_usec = maxi(_stall_max_gap_usec, now - last)
+		last = now
+		if server.is_connection_available():
+			var peer: StreamPeerTCP = server.take_connection()
+			var head: String = "HTTP/1.1 200 OK\r\nContent-Length: 10000000\r\nContent-Type: application/octet-stream\r\n\r\n"
+			var _sent: Error = peer.put_data(head.to_utf8_buffer())
+			var body: PackedByteArray = PackedByteArray()
+			var _sized: int = body.resize(200000)
+			var _sent_body: Error = peer.put_data(body)
+			_stall_peers.append(peer)
+		for peer: StreamPeerTCP in _stall_peers:
+			var _polled: Error = peer.poll()
 
 
 func _test_stale_dirs() -> void:

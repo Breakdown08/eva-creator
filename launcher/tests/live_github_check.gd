@@ -64,7 +64,10 @@ func _run() -> void:
 		LauncherConfig.CHANNEL_STABLE,
 	)
 	_expect(stable != null, "stable latest: %s" % (stable.tag if stable != null else "none"))
-	var release: ReleaseInfo = LauncherLogic.find_release(list.releases, _tag)
+	var release: ReleaseInfo = null
+	for info: ReleaseInfo in list.releases:
+		if info.tag == _tag:
+			release = info
 	_expect(release != null, "release %s found" % _tag)
 	if release == null:
 		_finish(installer, base)
@@ -142,7 +145,7 @@ func _run() -> void:
 
 func _finish(installer: LauncherInstaller, base: String) -> void:
 	installer.queue_free()
-	_expect(LauncherFs.remove_recursive(base), "temporary install removed")
+	_expect(LauncherFs.remove_tree(base, "user://"), "temporary install removed")
 	if _failures.is_empty():
 		print("LIVE GITHUB CHECK PASSED: %d checks OK." % _passed)
 		quit(0)

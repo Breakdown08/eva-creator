@@ -25,8 +25,9 @@ func _run() -> void:
 	_expect(packed != null, "scene loads")
 	if packed != null:
 		await _test_scene(packed)
+		await _test_corrupted_state(packed)
 	_expect(_finished, "scene suite ran to completion")
-	_expect(LauncherFs.remove_recursive(_tmp), "temp dir removed")
+	_expect(LauncherFs.remove_tree(_tmp, "user://"), "temp dir removed")
 	if _failures.is_empty():
 		print("LAUNCHER SCENE SMOKE PASSED: %d checks OK, 0 failures." % _passed)
 		quit(0)
@@ -66,7 +67,10 @@ func _test_scene(packed: PackedScene) -> void:
 		not DirAccess.dir_exists_absolute(leftover),
 		"interrupted install leftovers removed on start",
 	)
-	_expect(not DirAccess.dir_exists_absolute(stale), "unreferenced version removed on start")
+	_expect(
+		DirAccess.dir_exists_absolute(stale),
+		"unknown version dir kept without a trusted state",
+	)
 	_expect(
 		main.installed_label.text == "Установлено: ничего",
 		"installed label: %s" % main.installed_label.text,
@@ -123,7 +127,40 @@ func _test_scene(packed: PackedScene) -> void:
 	main.rollback()
 	_expect(main.state.current.tag == "v0.1.1", "rollback applied")
 	_expect(main.install_button.text == "Обновить до v0.2.0", "update text after rollback")
-	_expect(main.rollback_button.text == "Откатить на v0.2.0", "rollback back to newer")
+	_expect(main.rollback_button.text == "Вернуться на v0.2.0", "return to newer is labelled")
+
+	var _r3: PackedStringArray = main.state.record_install(_entry("v0.3.0-dev.12"))
+	main.apply_releases(releases, false)
+	_expect(
+		main.install_button.text == "Установлена новейшая версия",
+		"no downgrade offered: %s" % main.install_button.text,
+	)
+	_expect(main.install_button.disabled, "install disabled when newer is installed")
+	_expect(main.status_label.text == "У вас последняя версия.", "status for newer installed")
+	main.channel_check.button_pressed = true
+	await process_frame
+	await process_frame
+	var buttons: Control = main.find_child("Buttons", true, false) as Control
+	var right_edge: float = 0.0
+	for child: Node in buttons.get_children():
+		var button: Control = child as Control
+		if button.visible:
+			right_edge = maxf(right_edge, button.get_global_rect().end.x)
+	_expect(
+		right_edge <= main.size.x,
+		"buttons wrap with long tags (%.0f <= %.0f)" % [right_edge, main.size.x],
+	)
+	var window_height: int = ProjectSettings.get_setting("display/window/size/viewport_height", 0)
+	_expect(
+		window_height > 0 and window_height <= 680,
+		"window height fits 1280x720 with a panel (%d)" % window_height,
+	)
+	_expect(
+		main.find_child("Scroll", true, false) is ScrollContainer,
+		"content scrolls when the window is small",
+	)
+	main.channel_check.button_pressed = false
+	await process_frame
 
 	main.launch()
 	_expect(
@@ -152,6 +189,54 @@ func _test_scene(packed: PackedScene) -> void:
 	_finished = true
 
 
+## [M-11] Starting with a corrupted state.json keeps and re-detects installed versions.
+func _test_corrupted_state(packed: PackedScene) -> void:
+	var base: String = _tmp.path_join("corrupted")
+	var runner: String = LauncherLogic.runner_binary_name(OS.get_executable_path())
+	for tag: String in ["v0.1.1", "v0.2.0"]:
+		var dir: String = base.path_join("versions").path_join(tag)
+		var _a: bool = LauncherFs.write_bytes(dir.path_join(runner), PackedByteArray([1]))
+		var _b: bool = LauncherFs.write_bytes(
+			LauncherLogic.runner_pck_path(dir.path_join(runner)),
+			PackedByteArray([1]),
+		)
+	var state_path: String = base.path_join(LauncherConfig.STATE_FILE)
+	_expect(
+		LauncherFs.write_bytes(state_path, "{\"current\": {\"tag\": \"v0.1".to_utf8_buffer()),
+		"corrupt state written",
+	)
+	var main: LauncherMain = packed.instantiate() as LauncherMain
+	main.auto_check_on_ready = false
+	main.base_dir = base
+	root.add_child(main)
+	await process_frame
+	_expect(
+		DirAccess.dir_exists_absolute(base.path_join("versions/v0.1.1")),
+		"corrupt state: v0.1.1 kept",
+	)
+	_expect(
+		DirAccess.dir_exists_absolute(base.path_join("versions/v0.2.0")),
+		"corrupt state: v0.2.0 kept",
+	)
+	_expect(
+		main.state.current != null and main.state.current.tag == "v0.2.0",
+		"corrupt state: current recovered",
+	)
+	_expect(main.rollback_button.text == "Откатить на v0.1.1", "corrupt state: previous recovered")
+	_expect(
+		main.status_label.text.contains("восстановлены"),
+		"corrupt state: user told (%s)" % main.status_label.text,
+	)
+	_expect(FileAccess.file_exists(state_path + ".corrupted"), "corrupt state: broken copy kept")
+	var saved: LauncherState = LauncherState.load_from(state_path)
+	_expect(
+		saved.current != null and saved.current.tag == "v0.2.0",
+		"corrupt state: repaired state saved",
+	)
+	main.queue_free()
+	await process_frame
+
+
 func _entry(tag: String) -> InstalledVersion:
 	return InstalledVersion.create(
 		tag,
@@ -175,7 +260,7 @@ func _check_glyphs(node: Node, font: Font, missing: Array[String]) -> void:
 	elif node is Button:
 		_scan((node as Button).text, font, missing)
 	elif node is RichTextLabel:
-		_scan((node as RichTextLabel).text, font, missing)
+		_scan((node as RichTextLabel).get_parsed_text(), font, missing)
 	for child: Node in node.get_children():
 		_check_glyphs(child, font, missing)
 
