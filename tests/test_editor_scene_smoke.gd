@@ -153,6 +153,84 @@ func _run_assertions() -> void:
 		% ", ".join(PackedStringArray(missing_glyphs)),
 	)
 
+	# 7. M-07: Verify all action buttons have focus_mode == FOCUS_NONE
+	var bad_focus_buttons: Array[String] = []
+	_check_button_focus_recursive(_editor, bad_focus_buttons)
+	_expect(
+		bad_focus_buttons.is_empty(),
+		"M-07: all UI buttons use FOCUS_NONE (violators: %s)"
+		% ", ".join(PackedStringArray(bad_focus_buttons)),
+	)
+
+	# 8. M-02: Verify layout fits cleanly within 1280x720 without horizontal overflow
+	_editor.apply_layout_for_size(Vector2(1280.0, 720.0))
+	var min_size_1280: Vector2 = _editor.get_combined_minimum_size()
+	_expect(
+		min_size_1280.x <= 1280.0,
+		"M-02: EditorMain minimum width %.1f fits inside 1280px" % min_size_1280.x,
+	)
+	_editor.apply_layout_for_size(Vector2(1600.0, 900.0))
+
+	# 9. M-08: Verify invalid JSON in command mocks does NOT wipe existing mocks
+	var left: LeftBrowserPanel = _editor.get_left_panel()
+	var lens_cmd: CommandDef = proj.get_command("select_lens")
+	var orig_mock_count: int = lens_cmd.mock_outputs.size() if lens_cmd != null else 0
+	var bad_save_ok: bool = left.save_command_fields("select_lens", "desc", "{broken json")
+	_expect(not bad_save_ok, "M-08: saving invalid mock JSON returns false")
+	_expect(not left.get_cmd_error_text().is_empty(), "M-08: displays JSON error message")
+	_expect(
+		lens_cmd != null and lens_cmd.mock_outputs.size() == orig_mock_count
+		and orig_mock_count == 4,
+		"M-08: existing 4 mocks preserved after invalid JSON",
+	)
+
+	# 10. C-02: Renaming active episode ID keeps graph rendered and syncs EditorMain
+	var renamed_ok: bool = left.save_episode_fields("ep_lighthouse", "Маяк (переименован)")
+	_expect(renamed_ok, "C-02: LeftBrowserPanel renamed active episode to ep_lighthouse")
+	_expect(
+		_editor.get_active_episode_id() == "ep_lighthouse",
+		"C-02: EditorMain synced _active_episode_id == ep_lighthouse",
+	)
+	_expect(
+		_editor.get_graph_node_count() == ep.nodes.size(),
+		"C-02: graph canvas kept all %d nodes after episode rename (got %d)"
+		% [ep.nodes.size(), _editor.get_graph_node_count()],
+	)
+
+	# 11. M-09: Adding episodes after deleting a middle episode never duplicates IDs
+	var ep_a: String = left.add_new_episode_from_fields("episode_02", "Ep 2")
+	var ep_b: String = left.add_new_episode_from_fields("episode_03", "Ep 3")
+	_expect(
+		ep_a == "episode_02" and ep_b == "episode_03",
+		"M-09: created episode_02 and episode_03",
+	)
+	proj.episodes.remove_at(1) # Delete middle episode_02
+	var ep_c: String = left.add_new_episode_from_fields("", "")
+	var ep_d: String = left.add_new_episode_from_fields("", "")
+	var seen_ep_ids: Dictionary[String, bool] = { }
+	var all_unique_eps: bool = true
+	for item_ep: EpisodeDef in proj.episodes:
+		if seen_ep_ids.has(item_ep.id):
+			all_unique_eps = false
+		seen_ep_ids[item_ep.id] = true
+	_expect(
+		all_unique_eps and ep_c != "episode_03" and ep_d != "episode_03" and ep_c != ep_d,
+		"M-09: adding episodes after middle delete yields unique IDs (%s, %s)" % [ep_c, ep_d],
+	)
+
+
+func _check_button_focus_recursive(node: Node, violators: Array[String]) -> void:
+	if node is FileDialog:
+		return
+	if node is GraphEdit:
+		return
+	if node is BaseButton:
+		var btn: BaseButton = node as BaseButton
+		if btn.focus_mode != Control.FOCUS_NONE:
+			violators.append("%s(%s)" % [btn.get_class(), btn.name])
+	for child: Node in node.get_children():
+		_check_button_focus_recursive(child, violators)
+
 
 func _check_glyphs_recursive(node: Node, font: Font, missing: Array[String]) -> void:
 	if node is Label:

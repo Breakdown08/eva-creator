@@ -3,15 +3,19 @@ extends SceneTree
 const DEMO_JSON_PATH: String = "res://samples/demo_story.story.json"
 const EXPORT_BASE: String = "user://eva_test_export"
 const EXPORT_SCENARIO_DIR: String = "user://eva_test_export/scenario"
+const EDGE_EXPORT_BASE: String = "user://eva_edge_export"
+const EDGE_SCENARIO_DIR: String = "user://eva_edge_export/scenario"
 
 var _passed: int = 0
 var _failures: Array[String] = []
 var _phase: int = 0
 var _runner_node: Node = null
+var _edge_runner_node: Node = null
 
 
 func _initialize() -> void:
 	_run_integration_test()
+	_run_edge_cases_runtime_test()
 
 
 func _process(_delta: float) -> bool:
@@ -19,10 +23,14 @@ func _process(_delta: float) -> bool:
 		if _runner_node != null:
 			_runner_node.queue_free()
 			_runner_node = null
+		if _edge_runner_node != null:
+			_edge_runner_node.queue_free()
+			_edge_runner_node = null
 		_phase = 1
 		return false
 	if _phase == 1:
 		_remove_dir_recursive(ProjectSettings.globalize_path(EXPORT_BASE))
+		_remove_dir_recursive(ProjectSettings.globalize_path(EDGE_EXPORT_BASE))
 		if _failures.is_empty():
 			print("GENERATED RUNTIME TEST PASSED: %d checks OK, 0 failures." % _passed)
 			quit(0)
@@ -271,6 +279,171 @@ func _run_integration_test() -> void:
 	_runner_node.call("reset")
 	var post_reset_root: Object = _runner_node.call("get_mounted_episode_root")
 	_expect(post_reset_root == null, "Reset: episode root unmounted cleanly")
+
+
+func _run_edge_cases_runtime_test() -> void:
+	# Tests C-03 (reserved unknown/types/defaults), C-04 (ep-1 vs ep_1 stem collision),
+	# M-03 (empty-options CHOICE no softlock), M-06 (empty choice.id), m-05 (quoted op),
+	# and multi-episode END jump + cross-episode step_back()
+	var p: StoryProject = StoryProject.new()
+	p.project_name = "Edge Cases"
+	p.actors.append(ActorDef.create("unknown", "Unknown Speaker", ["none", "unknown"], "#7aa2c4"))
+	p.variables.append(VarDef.create("types", VarDef.TYPE_STRING, "v_types"))
+	p.variables.append(VarDef.create("defaults", VarDef.TYPE_STRING, "v_defaults"))
+	p.variables.append(VarDef.create("tag", VarDef.TYPE_STRING, "hello"))
+	p.variables.append(VarDef.create("locked", VarDef.TYPE_BOOL, "false"))
+	p.commands.append(CommandDef.create("unknown", "Reserved cmd", []))
+
+	# Episode 1: id = "ep-1"
+	var ep1: EpisodeDef = EpisodeDef.create("ep-1", "Episode Dash")
+	var s1: NodeDef = NodeDef.create("start", NodeDef.TYPE_START)
+	var br1: NodeDef = NodeDef.create("br_quote", NodeDef.TYPE_BRANCH)
+	br1.branches.append({ "label": "neq", "condition": "tag != \"a == b\"" })
+	var sp1: NodeDef = NodeDef.create("line_ep1", NodeDef.TYPE_SPEECH)
+	sp1.actor_id = "unknown"
+	sp1.text_ru = "Линия первого эпизода"
+	sp1.text_en = "First episode line"
+	var ch1: NodeDef = NodeDef.create("ch_empty", NodeDef.TYPE_CHOICE)
+	ch1.choices.append(
+		{ "id": "", "text_ru": "Опция 0", "text_en": "Option Zero", "condition": "" }
+	)
+	ch1.choices.append({ "id": "", "text_ru": "Опция 1", "text_en": "Option One", "condition": "" })
+	var end1: NodeDef = NodeDef.create("end_jump", NodeDef.TYPE_END)
+	end1.next_episode_id = "ep_1"
+	ep1.nodes.append_array([s1, br1, sp1, ch1, end1])
+	var _a1: bool = ep1.add_connection("start", 0, "br_quote", 0)
+	var _a2: bool = ep1.add_connection("br_quote", 0, "line_ep1", 0)
+	var _a3: bool = ep1.add_connection("br_quote", 1, "end_jump", 0)
+	var _a4: bool = ep1.add_connection("line_ep1", 0, "ch_empty", 0)
+	var _a5: bool = ep1.add_connection("ch_empty", 0, "end_jump", 0)
+	var _a6: bool = ep1.add_connection("ch_empty", 1, "end_jump", 0)
+	p.episodes.append(ep1)
+
+	# Episode 2: id = "ep_1" (sanitized stem collides with "ep-1"!)
+	var ep2: EpisodeDef = EpisodeDef.create("ep_1", "Episode Underscore")
+	var s2: NodeDef = NodeDef.create("start", NodeDef.TYPE_START)
+	var sp2: NodeDef = NodeDef.create("line_ep2", NodeDef.TYPE_SPEECH)
+	sp2.actor_id = "unknown"
+	sp2.text_ru = "Линия второго эпизода"
+	sp2.text_en = "Second episode line"
+	var ch_locked: NodeDef = NodeDef.create("ch_locked", NodeDef.TYPE_CHOICE)
+	ch_locked.choices.append(
+		{ "id": "only", "text_ru": "Закрыто", "text_en": "Locked", "condition": "locked == true" }
+	)
+	var end2: NodeDef = NodeDef.create("end_done", NodeDef.TYPE_END)
+	ep2.nodes.append_array([s2, sp2, ch_locked, end2])
+	var _b1: bool = ep2.add_connection("start", 0, "line_ep2", 0)
+	var _b2: bool = ep2.add_connection("line_ep2", 0, "ch_locked", 0)
+	var _b3: bool = ep2.add_connection("ch_locked", 0, "end_done", 0)
+	p.episodes.append(ep2)
+
+	_remove_dir_recursive(ProjectSettings.globalize_path(EDGE_EXPORT_BASE))
+	var res: Dictionary = ScenarioExporter.export_to_dir(p, EDGE_SCENARIO_DIR)
+	_expect(EvaJsonUtil.get_bool(res, "ok", false), "Edge export: succeeded")
+	_expect(
+		FileAccess.file_exists(EDGE_SCENARIO_DIR + "/episodes/ep_ep_1.gd"),
+		"C-04: ep_ep_1.gd exists",
+	)
+	_expect(
+		FileAccess.file_exists(EDGE_SCENARIO_DIR + "/episodes/ep_ep_1_2.gd"),
+		"C-04: deduplicated ep_ep_1_2.gd exists",
+	)
+
+	var edge_contract: GDScript = _load_gdscript(
+		EDGE_SCENARIO_DIR + "/contract/scenario_contract.gd"
+	)
+	var edge_runner_scr: GDScript = _load_gdscript(
+		EDGE_SCENARIO_DIR + "/runtime/scenario_runner.gd"
+	)
+	_expect(
+		edge_contract != null and edge_contract.can_instantiate(),
+		"C-03: contract with unknown/types/defaults compiled cleanly",
+	)
+	_expect(
+		edge_runner_scr != null and edge_runner_scr.can_instantiate(),
+		"C-04: runner with ep-1 & ep_1 compiled cleanly",
+	)
+	if edge_contract == null or edge_runner_scr == null:
+		return
+
+	var obj: Object = edge_runner_scr.new()
+	_edge_runner_node = obj as Node
+	root.add_child(_edge_runner_node)
+
+	var last_sp: Dictionary = { "line_id": "", "text": "" }
+	var last_opts: Array[Dictionary] = []
+	var ep_log: Array[String] = []
+	var fin_flag: Array[bool] = [false]
+
+	var _c1: int = _edge_runner_node.connect(
+		"speech_shown",
+		func(_a: String, _e: String, txt: String, lid: String) -> void:
+			last_sp["line_id"] = lid
+			last_sp["text"] = txt,
+	)
+	var _c2: int = _edge_runner_node.connect(
+		"choices_offered",
+		func(opts: Array[Dictionary]) -> void:
+			last_opts.clear()
+			for o: Dictionary in opts:
+				last_opts.append(o),
+	)
+	var _c3: int = _edge_runner_node.connect(
+		"episode_changed",
+		func(eid: String) -> void:
+			ep_log.append(eid),
+	)
+	var _c4: int = _edge_runner_node.connect(
+		"scenario_finished",
+		func() -> void:
+			fin_flag[0] = true,
+	)
+
+	var _started: bool = _edge_runner_node.call("start", "ep-1")
+	_expect(
+		EvaJsonUtil.get_str(last_sp, "line_id", "") == "line_ep1",
+		"m-05: quoted branch tag != \"a == b\" routed to line_ep1",
+	)
+	_edge_runner_node.call("set_language", "en")
+	_edge_runner_node.call("advance") # -> ch_empty
+	_expect(last_opts.size() == 2, "M-06: both empty-ID choice options offered")
+	if last_opts.size() == 2:
+		_expect(
+			EvaJsonUtil.get_str(last_opts[0], "text", "") == "Option Zero",
+			"M-06: empty choice.id 0 resolved Option Zero",
+		)
+		_expect(
+			EvaJsonUtil.get_str(last_opts[1], "text", "") == "Option One",
+			"M-06: empty choice.id 1 resolved Option One",
+		)
+
+	# Select choice -> END jump to ep_1 -> line_ep2
+	var _picked: bool = _edge_runner_node.call("select_choice", 0)
+	_expect(ep_log.has("ep_1"), "Multi-episode: END jump mounted ep_1")
+	_expect(
+		EvaJsonUtil.get_str(last_sp, "line_id", "") == "line_ep2",
+		"Multi-episode: reached line_ep2 in ep_1",
+	)
+
+	# Step back across episode boundary (ep_1 -> ep-1)!
+	var backed_ep: bool = _edge_runner_node.call("step_back")
+	var st_obj: Object = _edge_runner_node.get("state")
+	_expect(
+		backed_ep and str(st_obj.get("current_episode_id")) == "ep-1",
+		"Multi-episode: step_back() restored ep-1 across boundary",
+	)
+
+	# Re-enter ep_1 and advance into all-false CHOICE -> must finish cleanly (no softlock, M-03)
+	var _re_pick: bool = _edge_runner_node.call("select_choice", 1)
+	_expect(
+		EvaJsonUtil.get_str(last_sp, "line_id", "") == "line_ep2",
+		"Multi-episode: re-entered ep_1 cleanly",
+	)
+	_edge_runner_node.call("advance") # -> ch_locked (0 available options)
+	_expect(last_opts.is_empty(), "M-03: emitted empty choices_offered([])")
+	_expect(fin_flag[0], "M-03: finished cleanly instead of softlocking when 0 choices available")
+	var err_str: String = str(_edge_runner_node.call("get_last_error"))
+	_expect(not err_str.is_empty(), "M-03: recorded diagnostic in get_last_error()")
 
 
 func _play_full_branch(
