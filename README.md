@@ -116,15 +116,6 @@ EOF
 
 - **v0.1.0 cannot import CSV files** in prebuilt binaries — use v0.1.1 or newer.
 - CSV import expects UTF-8 with comma separators (`id,scene,speaker,emotion,condition,ru,en,notes`). Avoid re-saving the CSV in a spreadsheet app with another encoding or `;` separators. After importing, save the project as `*.story.json` and keep working in it.
-
-### Установка и обновление (кратко, RU)
-
-Поддерживается только Linux x86_64. Windows сейчас не поддерживается (сборки для Windows не публикуются).
-
-**Рекомендуется — лаунчер (с v0.2.0):** один раз скачайте со страницы [последнего релиза](https://github.com/Breakdown08/eva-creator/releases/latest) архив `eva-creator-launcher-linux-x86_64.tar.gz`, распакуйте в любую папку и запустите `eva-creator-launcher.x86_64` (файл `.pck` должен лежать рядом; если двойной щелчок не срабатывает — правый клик → Свойства → Права → «Разрешить выполнение файла как программы»). Дальше всё делается кнопками: «Установить», «Запустить», «Обновить до …», «Откатить на …». Лаунчер проверяет контрольные суммы, хранит текущую и одну предыдущую версию и без интернета запускает уже установленную. Тестовые версии включаются переключателем «Показывать тестовые версии (dev)».
-
-Вручную (запасной вариант): Linux — выполнить блок команд из раздела «Linux x86_64» выше — он скачает последнюю версию, проверит контрольную сумму и установит её в `~/Apps/eva-creator` вместо старой. Запуск: `~/Apps/eva-creator/eva-creator.x86_64`. Файлы проектов `*.story.json` при обновлении не затрагиваются.
-
 ## Getting Started
 
 1. Open the repository in **Godot 4.7.2+** (`GL Compatibility`) and run the main scene (`res://scenes/editor_main.tscn`).
