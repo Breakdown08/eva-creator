@@ -60,6 +60,57 @@ scenario/
 - **Methods:** `start(episode_id)`, `advance()`, `select_choice(index)`, `complete_command(result_vars)`, `step_back()`, `reset()`, `set_language(lang)`, `load_strings_csv(path)`, `get_last_error()`.
 - **Softlock protection:** If every option in a `CHOICE` node has a `condition` that evaluates to `false` at runtime, the runner records a diagnostic message in `get_last_error()`, emits `choices_offered([])`, and finishes cleanly via `scenario_finished` instead of hanging indefinitely.
 
+## Installation & Update (prebuilt binaries)
+
+No Godot installation is required. Your story projects (`*.story.json`) live wherever you saved them and are **not** touched by installing or updating.
+
+### Linux x86_64 (install or update to the latest release)
+
+Run from any directory; it installs into `~/Apps/eva-creator`, replacing a previous version:
+
+```bash
+set -e
+TAG=$(curl -fsSL https://api.github.com/repos/Breakdown08/eva-creator/releases/latest | python3 -c 'import sys,json;print(json.load(sys.stdin)["tag_name"])')
+NAME="eva-creator-${TAG}-linux-x86_64"
+TMP=$(mktemp -d) && cd "$TMP"
+curl -fsSLO "https://github.com/Breakdown08/eva-creator/releases/download/${TAG}/${NAME}.tar.gz"
+curl -fsSLO "https://github.com/Breakdown08/eva-creator/releases/download/${TAG}/SHA256SUMS"
+sha256sum -c SHA256SUMS --ignore-missing          # must print: ... OK
+tar -xzf "${NAME}.tar.gz"
+rm -rf ~/Apps/eva-creator && mkdir -p ~/Apps && mv "${NAME}" ~/Apps/eva-creator
+chmod +x ~/Apps/eva-creator/eva-creator.x86_64
+echo "Installed ${TAG}"
+```
+
+Run: `~/Apps/eva-creator/eva-creator.x86_64`
+
+Optional menu shortcut:
+
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/eva-creator.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Eva Creator
+Exec=$HOME/Apps/eva-creator/eva-creator.x86_64
+Terminal=false
+Categories=Development;
+EOF
+```
+
+### Windows x86_64
+
+Download `eva-creator-<version>-windows-x86_64.zip` from the [latest release](https://github.com/Breakdown08/eva-creator/releases/latest), extract it and run `eva-creator.exe` (keep `eva-creator.pck` next to it). To update, replace the folder.
+
+### Version notes
+
+- **v0.1.0 cannot import CSV files** in prebuilt binaries — use v0.1.1 or newer.
+- CSV import expects UTF-8 with comma separators (`id,scene,speaker,emotion,condition,ru,en,notes`). Avoid re-saving the CSV in a spreadsheet app with another encoding or `;` separators. After importing, save the project as `*.story.json` and keep working in it.
+
+### Установка и обновление (кратко, RU)
+
+Linux: выполнить блок команд из раздела «Linux x86_64» выше — он скачает последнюю версию, проверит контрольную сумму и установит её в `~/Apps/eva-creator` вместо старой. Запуск: `~/Apps/eva-creator/eva-creator.x86_64`. Файлы проектов `*.story.json` при обновлении не затрагиваются.
+
 ## Getting Started
 
 1. Open the repository in **Godot 4.7.2+** (`GL Compatibility`) and run the main scene (`res://scenes/editor_main.tscn`).
