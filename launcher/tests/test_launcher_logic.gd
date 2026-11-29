@@ -44,7 +44,9 @@ func _run() -> void:
 	_test_labels()
 	_test_markdown()
 	await _test_stall_watchdog()
-	_test_stale_dirs()
+	_test_backup_scenario_a()
+	_test_backup_scenario_b()
+	_test_backup_scenario_c()
 	_test_http_errors()
 	_test_launch_command()
 	_test_safe_paths()
@@ -424,7 +426,7 @@ func _test_state_persistence() -> void:
 		"persist: corrupt file written",
 	)
 	var broken: LauncherState = LauncherState.load_from(path)
-	_expect(broken.current == null and broken.load_failed, "persist: corrupt -> load_failed")
+	_expect(broken.load_failed, "persist: corrupt -> load_failed")
 	_expect(
 		not broken.trusted and not broken.can_prune(),
 		"persist: corrupt state is never trusted",
@@ -457,31 +459,180 @@ func _test_state_backup() -> void:
 	var state: LauncherState = LauncherState.new()
 	var _r1: PackedStringArray = state.record_install(_entry("v0.1.1"))
 	_expect(state.save_to(path) == OK, "backup: first save")
-	_expect(
-		not FileAccess.file_exists(LauncherState.backup_path(path)),
-		"backup: none after first save",
-	)
 	var _r2: PackedStringArray = state.record_install(_entry("v0.2.0"))
 	_expect(state.save_to(path) == OK, "backup: second save")
-	var bak: LauncherState = LauncherState.load_from(LauncherState.backup_path(path))
 	_expect(
-		bak.current != null and bak.current.tag == "v0.1.1",
-		"backup: previous valid state kept as .bak",
+		FileAccess.get_file_as_string(LauncherState.backup_path(path))
+		== FileAccess.get_file_as_string(path),
+		"backup: .bak is a copy of the new file, never lagging",
 	)
+	var primary: LauncherState = LauncherState.load_from(path)
+	_expect(primary.trusted and not primary.load_failed, "backup: valid primary is trusted")
 	_expect(
 		LauncherFs.write_bytes(path, "{\"current\": {\"tag\": \"v0.1".to_utf8_buffer()),
 		"backup: truncate",
 	)
 	var restored: LauncherState = LauncherState.load_from(path)
 	_expect(
-		restored.current != null and restored.current.tag == "v0.1.1",
-		"backup: truncated state -> .bak",
+		restored.current != null and restored.current.tag == "v0.2.0",
+		"backup: .bak used for content",
 	)
-	_expect(restored.trusted and not restored.load_failed, "backup: .bak state trusted")
-	_expect(LauncherFs.write_bytes(path, "{}".to_utf8_buffer()), "backup: empty object")
-	_expect(state.save_to(path) == OK, "backup: save over empty object")
-	var still: LauncherState = LauncherState.load_from(LauncherState.backup_path(path))
-	_expect(still.current == null, "backup: .bak replaced only by a parsable state")
+	_expect(not restored.trusted and restored.load_failed, "backup: .bak state is never trusted")
+	_expect(not restored.can_prune(), "backup: .bak state cannot prune")
+
+
+## Simulates the launcher start: load, reconcile with disk, clean temp dirs.
+func _start(installer: LauncherInstaller) -> LauncherState:
+	var state: LauncherState = LauncherState.load_from(installer.state_path())
+	var _changed: bool = installer.recover_state(state)
+	installer.clean_temp_dirs()
+	return state
+
+
+func _new_installer(base: String) -> LauncherInstaller:
+	var installer: LauncherInstaller = LauncherInstaller.new()
+	installer.base_dir = base
+	installer.platform = LauncherConfig.PLATFORM_LINUX
+	installer.runner_source = "/opt/launcher/eva-creator-launcher.x86_64"
+	return installer
+
+
+func _install(installer: LauncherInstaller, state: LauncherState, tag: String) -> void:
+	_make_install(installer.base_dir, tag, false)
+	_expect(
+		commit_ok(installer.commit_install(state, _runner_entry(tag))),
+		"flow: install %s" % tag,
+	)
+
+
+func commit_ok(err: Error) -> bool:
+	return err == OK
+
+
+func _runner_entry(tag: String) -> InstalledVersion:
+	return InstalledVersion.create(
+		tag,
+		tag.trim_prefix("v"),
+		LauncherConfig.KIND_PCK,
+		"eva-creator.x86_64",
+		"4.7.2",
+	)
+
+
+## [M-14] A: update, then state.json truncated/empty -> the new version survives and is current,
+## including when state.json.bak lags behind the disk (written by an older launcher build).
+func _test_backup_scenario_a() -> void:
+	for content: String in ["{\"current\": {\"tag\": \"v0.1", "", "[]"]:
+		for stale_backup: bool in [false, true]:
+			var base: String = _tmp.path_join(
+				"scenario_a_%d_%d" % [content.length(), int(stale_backup)]
+			)
+			var installer: LauncherInstaller = _new_installer(base)
+			var state: LauncherState = _start(installer)
+			_install(installer, state, "v0.1.1")
+			if stale_backup:
+				_expect(
+					DirAccess.copy_absolute(
+						installer.state_path(),
+						LauncherState.backup_path(installer.state_path()),
+					)
+					== OK,
+					"A: stale backup with v0.1.1 only",
+				)
+			state = _start(installer)
+			_install(installer, state, "v0.2.0")
+			if stale_backup:
+				var old: LauncherState = LauncherState.new()
+				var _r: PackedStringArray = old.record_install(_runner_entry("v0.1.1"))
+				_expect(
+					LauncherFs.write_bytes(
+						LauncherState.backup_path(installer.state_path()),
+						JSON.stringify(old.to_dict()).to_utf8_buffer(),
+					),
+					"A: backup lags behind disk",
+				)
+			_expect(
+				LauncherFs.write_bytes(installer.state_path(), content.to_utf8_buffer()),
+				"A: state damaged",
+			)
+			var after: LauncherState = _start(installer)
+			var label: String = "A('%s', stale .bak=%s)" % [content, stale_backup]
+			_expect(
+				DirAccess.dir_exists_absolute(installer.version_dir("v0.2.0")),
+				label + ": v0.2.0 kept",
+			)
+			_expect(
+				DirAccess.dir_exists_absolute(installer.version_dir("v0.1.1")),
+				label + ": v0.1.1 kept",
+			)
+			_expect(
+				after.load_failed and not after.trusted,
+				label + ": reported as damaged, untrusted",
+			)
+			_expect(
+				after.current != null and after.current.tag == "v0.2.0",
+				label + ": newest on disk is current",
+			)
+			_expect(
+				after.previous != null and after.previous.tag == "v0.1.1",
+				label + ": previous from disk",
+			)
+			installer.free()
+
+
+## [M-14] B: v0.1.1 -> v0.2.0 -> v0.3.3, empty state.json -> v0.3.3 kept, rollback offers an
+## existing version only.
+func _test_backup_scenario_b() -> void:
+	var installer: LauncherInstaller = _new_installer(_tmp.path_join("scenario_b"))
+	var state: LauncherState = _start(installer)
+	_install(installer, state, "v0.1.1")
+	state = _start(installer)
+	_install(installer, state, "v0.2.0")
+	state = _start(installer)
+	_expect(state.trusted, "B: normal start is trusted")
+	_install(installer, state, "v0.3.3")
+	_expect(
+		not DirAccess.dir_exists_absolute(installer.version_dir("v0.1.1")),
+		"B: trusted update drops v0.1.1",
+	)
+	_expect(LauncherFs.write_bytes(installer.state_path(), PackedByteArray()), "B: state emptied")
+	var after: LauncherState = _start(installer)
+	_expect(DirAccess.dir_exists_absolute(installer.version_dir("v0.3.3")), "B: v0.3.3 kept")
+	_expect(DirAccess.dir_exists_absolute(installer.version_dir("v0.2.0")), "B: v0.2.0 kept")
+	_expect(after.current != null and after.current.tag == "v0.3.3", "B: v0.3.3 is current")
+	_expect(after.previous != null and after.previous.tag == "v0.2.0", "B: rollback target exists")
+	_expect(LauncherLogic.rollback_button_text(after) == "Откатить на v0.2.0", "B: rollback label")
+	installer.free()
+
+
+## [M-14] C: invalid current, valid previous -> nothing deleted, the current version is kept.
+func _test_backup_scenario_c() -> void:
+	var installer: LauncherInstaller = _new_installer(_tmp.path_join("scenario_c"))
+	var state: LauncherState = _start(installer)
+	_install(installer, state, "v0.1.1")
+	state = _start(installer)
+	_install(installer, state, "v0.2.0")
+	var broken: String = JSON.stringify(
+		{
+			"current": { "tag": "../../x", "kind": "pck", "launch_file": "eva-creator.x86_64" },
+			"previous": _runner_entry("v0.1.1").to_dict(),
+		},
+	)
+	_expect(
+		LauncherFs.write_bytes(installer.state_path(), broken.to_utf8_buffer()),
+		"C: state written",
+	)
+	var after: LauncherState = _start(installer)
+	_expect(after.load_failed and not after.trusted, "C: partial state untrusted")
+	_expect(DirAccess.dir_exists_absolute(installer.version_dir("v0.2.0")), "C: v0.2.0 kept")
+	_expect(after.current != null and after.current.tag == "v0.2.0", "C: v0.2.0 is current")
+	_expect(after.previous != null and after.previous.tag == "v0.1.1", "C: v0.1.1 is previous")
+	_install(installer, after, "v0.3.3")
+	_expect(
+		DirAccess.dir_exists_absolute(installer.version_dir("v0.1.1")),
+		"C: untrusted session deletes nothing",
+	)
+	installer.free()
 
 
 func _make_install(base: String, tag: String, full: bool) -> void:
@@ -531,7 +682,7 @@ func _test_state_recovery() -> void:
 			"recovery: state written",
 		)
 		var state: LauncherState = LauncherState.load_from(installer.state_path())
-		installer.prune_versions(state)
+		installer.clean_temp_dirs()
 		_expect(
 			DirAccess.dir_exists_absolute(installer.version_dir("v0.1.1")),
 			"recovery: v0.1.1 kept ('%s')" % content,
@@ -552,7 +703,7 @@ func _test_state_recovery() -> void:
 		)
 		_expect(state.previous.kind == LauncherConfig.KIND_PCK, "recovery: pck install detected")
 		_expect(not state.can_prune(), "recovery: recovered state not trusted for pruning")
-		installer.prune_versions(state)
+		installer.clean_temp_dirs()
 		_expect(
 			DirAccess.dir_exists_absolute(installer.version_dir("v0.0.9")),
 			"recovery: unknown dir kept",
@@ -871,20 +1022,6 @@ func _pump_stalled_server(server: TCPServer) -> void:
 			_stall_peers.append(peer)
 		for peer: StreamPeerTCP in _stall_peers:
 			var _polled: Error = peer.poll()
-
-
-func _test_stale_dirs() -> void:
-	var state: LauncherState = LauncherState.new()
-	var _r1: PackedStringArray = state.record_install(_entry("v0.2.0"))
-	var _r2: PackedStringArray = state.record_install(_entry("v0.3.0"))
-	var stale: PackedStringArray = LauncherLogic.stale_version_dirs(
-		PackedStringArray(["v0.1.0", "v0.2.0", ".download", ".staging-v0.4.0", "v0.3.0"]),
-		state,
-	)
-	_expect(
-		stale == PackedStringArray(["v0.1.0"]),
-		"stale: only unreferenced version (%s)" % ",".join(stale),
-	)
 
 
 func _response(result: int, code: int, headers: PackedStringArray) -> HttpResponse:

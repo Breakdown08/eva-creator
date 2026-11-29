@@ -201,6 +201,15 @@ func _test_corrupted_state(packed: PackedScene) -> void:
 			PackedByteArray([1]),
 		)
 	var state_path: String = base.path_join(LauncherConfig.STATE_FILE)
+	var stale: LauncherState = LauncherState.new()
+	var _r: PackedStringArray = stale.record_install(_entry("v0.1.1"))
+	_expect(
+		LauncherFs.write_bytes(
+			LauncherState.backup_path(state_path),
+			JSON.stringify(stale.to_dict()).to_utf8_buffer(),
+		),
+		"[M-14] stale backup (v0.1.1 only) written",
+	)
 	_expect(
 		LauncherFs.write_bytes(state_path, "{\"current\": {\"tag\": \"v0.1".to_utf8_buffer()),
 		"corrupt state written",
