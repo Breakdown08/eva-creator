@@ -52,6 +52,9 @@ func _test_scene(packed: PackedScene) -> void:
 		return
 	main.auto_check_on_ready = false
 	main.base_dir = _tmp
+	var shortcut_home: String = ProjectSettings.globalize_path(_tmp.path_join("дом с пробелом"))
+	main.shortcut_data_dir = shortcut_home.path_join(".local/share")
+	main.shortcut_exec_path = shortcut_home.path_join("Eva Creator/eva-creator-launcher.x86_64")
 	var leftover: String = _tmp.path_join("versions/.staging-v9.9.9")
 	var stale: String = _tmp.path_join("versions/v0.0.1")
 	_expect(
@@ -79,6 +82,15 @@ func _test_scene(packed: PackedScene) -> void:
 	_expect(main.install_button.disabled, "install disabled before check")
 	_expect(not main.rollback_button.visible, "rollback hidden without previous")
 	_expect(not main.progress_bar.visible, "progress hidden when idle")
+	_expect(
+		main.shortcut_check.visible and main.shortcut_check.button_pressed,
+		"shortcut option shown and enabled by default",
+	)
+	_expect(main.sync_shortcut().is_empty(), "shortcut: nothing to do without install")
+	_expect(
+		not LauncherShortcut.is_installed(main.shortcut_data_dir),
+		"shortcut: not created before an install",
+	)
 
 	var releases_json: String = FileAccess.get_file_as_string(_fixtures.path_join("releases.json"))
 	var releases: Array[ReleaseInfo] = LauncherLogic.parse_releases(releases_json).releases
@@ -176,6 +188,7 @@ func _test_scene(packed: PackedScene) -> void:
 
 	main.close_check.button_pressed = false
 	_expect(not LauncherState.load_from(_tmp.path_join(LauncherConfig.STATE_FILE)).close_on_launch, "close setting saved")
+	await _test_shortcut_option(main)
 
 	var focus_violations: Array[String] = []
 	_check_focus(main, focus_violations)
@@ -187,6 +200,39 @@ func _test_scene(packed: PackedScene) -> void:
 	main.queue_free()
 	await process_frame
 	_finished = true
+
+
+## The menu entry follows the option: created after an install (sync_shortcut() is what
+## install_latest() calls), removed when unchecked, recreated when checked again.
+func _test_shortcut_option(main: LauncherMain) -> void:
+	var data_dir: String = main.shortcut_data_dir
+	var desktop: String = LauncherShortcut.desktop_path(data_dir)
+	_expect(main.sync_shortcut().is_empty(), "shortcut: created after install")
+	_expect(
+		FileAccess.get_file_as_string(desktop)
+		== LauncherShortcut.desktop_entry(main.shortcut_exec_path),
+		"shortcut: entry points to the launcher",
+	)
+	_expect(
+		FileAccess.file_exists(LauncherShortcut.icon_path(data_dir, 256)),
+		"shortcut: icon installed",
+	)
+	main.shortcut_check.button_pressed = false
+	await process_frame
+	_expect(not FileAccess.file_exists(desktop), "shortcut: removed when unchecked")
+	_expect(
+		not FileAccess.file_exists(LauncherShortcut.icon_path(data_dir, 256)),
+		"shortcut: icons removed when unchecked",
+	)
+	_expect(main.status_label.text.contains("удалён"), "shortcut: removal reported")
+	var state_path: String = _tmp.path_join(LauncherConfig.STATE_FILE)
+	_expect(not LauncherState.load_from(state_path).desktop_shortcut, "shortcut: option saved")
+	_expect(main.sync_shortcut().is_empty(), "shortcut: install keeps it off")
+	_expect(not FileAccess.file_exists(desktop), "shortcut: disabled option is respected")
+	main.shortcut_check.button_pressed = true
+	await process_frame
+	_expect(FileAccess.file_exists(desktop), "shortcut: recreated when checked")
+	_expect(LauncherState.load_from(state_path).desktop_shortcut, "shortcut: option re-enabled")
 
 
 ## [M-11] Starting with a corrupted state.json keeps and re-detects installed versions.
@@ -219,6 +265,10 @@ func _test_corrupted_state(packed: PackedScene) -> void:
 	main.base_dir = base
 	root.add_child(main)
 	await process_frame
+	_expect(
+		not main.shortcut_check.visible,
+		"shortcut option hidden when the launcher is not an exported binary",
+	)
 	_expect(
 		DirAccess.dir_exists_absolute(base.path_join("versions/v0.1.1")),
 		"corrupt state: v0.1.1 kept",

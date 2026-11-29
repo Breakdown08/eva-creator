@@ -76,6 +76,8 @@ Download the launcher once, then install and update the editor with one button.
 
 The launcher checks GitHub Releases, verifies every download with SHA256, keeps the current and one previous version (**«Откатить на …»** rolls back), works offline with the installed version, and can show test builds (*dev* switch). Versions are stored in `~/.local/share/godot/app_userdata/Eva Creator Launcher/`. If a newer launcher is released, it tells you to download it again (the launcher does not update itself).
 
+After an install the launcher adds an **Eva Creator** entry with its icon to the application menu (`~/.local/share/applications/eva-creator.desktop`, or under `$XDG_DATA_HOME`). The entry starts the launcher, so updates still go through it. Uncheck **«Создать ярлык в меню приложений»** (Create application menu shortcut) to remove it.
+
 The manual instructions below remain as a fallback.
 
 ### Linux x86_64 (manual install or update to the latest release)
@@ -160,6 +162,8 @@ tests/verify_release_assets.sh 0.2.0   # launcher installs and boots the built a
 ```
 
 `tools/make_release.sh` only builds assets (Linux x86_64 only: editor `.tar.gz`, `*.pck`, launcher `.tar.gz`, `release-meta.json`, `SHA256SUMS`); publishing the GitHub release is a separate manual step. Bump `LAUNCHER_VERSION` in `launcher/scripts/launcher_config.gd` whenever the launcher changes.
+
+The icon is drawn by hand in `assets/icon/eva-creator.svg` (64 px and up) and `assets/icon/eva-creator-small.svg` (16–48 px); `tools/render_icons.sh` renders the PNGs for the editor and the launcher.
 
 ## License
 

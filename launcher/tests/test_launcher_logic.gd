@@ -50,6 +50,9 @@ func _run() -> void:
 	_test_first_session_rotation()
 	_test_recovered_session_keeps_orphans()
 	_test_unsaved_install_not_trusted()
+	_test_shortcut_exec_quoting()
+	_test_shortcut_data_home()
+	_test_shortcut_files()
 	_test_http_errors()
 	_test_launch_command()
 	_test_safe_paths()
@@ -694,6 +697,194 @@ func _test_unsaved_install_not_trusted() -> void:
 	_expect(state.save_to(path) == OK, "m-17 unsaved: saved")
 	_expect(state.can_prune("v0.1.1"), "m-17 unsaved: own saved install is trusted")
 	_expect(not state.can_prune("v0.0.9"), "m-17 unsaved: unknown version is not trusted")
+	_expect(LauncherState.load_from(path).desktop_shortcut, "shortcut setting: enabled by default")
+	state.desktop_shortcut = false
+	_expect(state.save_to(path) == OK, "shortcut setting: saved")
+	_expect(not LauncherState.load_from(path).desktop_shortcut, "shortcut setting: persisted")
+
+
+## Decodes an Exec value back into arguments (string escapes, then quoting, then %%).
+func _parse_exec(value: String) -> PackedStringArray:
+	var unescaped: String = ""
+	var i: int = 0
+	while i < value.length():
+		var c: String = value[i]
+		if c == "\\" and i + 1 < value.length():
+			var n: String = value[i + 1]
+			var escapes: Dictionary[String, String] = {
+				"s": " ",
+				"n": "\n",
+				"t": "\t",
+				"r": "\r",
+				"\\": "\\",
+			}
+			var mapped: String = escapes.get(n, "\\" + n)
+			unescaped += mapped
+			i += 2
+			continue
+		unescaped += c
+		i += 1
+	var args: PackedStringArray = PackedStringArray()
+	var arg: String = ""
+	var in_quotes: bool = false
+	i = 0
+	while i < unescaped.length():
+		var c: String = unescaped[i]
+		if in_quotes and c == "\\" and i + 1 < unescaped.length():
+			arg += unescaped[i + 1]
+			i += 2
+			continue
+		if c == "\"":
+			in_quotes = not in_quotes
+		elif c == " " and not in_quotes:
+			if not arg.is_empty():
+				var _a: bool = args.append(arg.replace("%%", "%"))
+			arg = ""
+		else:
+			arg += c
+		i += 1
+	if not arg.is_empty():
+		var _b: bool = args.append(arg.replace("%%", "%"))
+	return args
+
+
+func _test_shortcut_exec_quoting() -> void:
+	_expect(
+		LauncherShortcut.quote_exec_arg("/home/Ева Иванова/Eva Creator/eva-creator-launcher.x86_64")
+		== "\"/home/Ева Иванова/Eva Creator/eva-creator-launcher.x86_64\"",
+		"exec: spaces and Cyrillic quoted",
+	)
+	var tricky: String = "/opt/a\\b/$HOME \"q\" `c` 100%/лаунчер.x86_64"
+	var quoted: String = LauncherShortcut.quote_exec_arg(tricky)
+	_expect(
+		quoted == "\"/opt/a\\\\\\\\b/\\\\$HOME \\\\\"q\\\\\" \\\\`c\\\\` 100%%/лаунчер.x86_64\"",
+		"exec: reserved characters escaped (%s)" % quoted,
+	)
+	_expect(
+		_parse_exec(quoted) == PackedStringArray([tricky]),
+		"exec: round trip (%s)" % ",".join(_parse_exec(quoted)),
+	)
+	_expect(LauncherShortcut.is_valid_exec_path(tricky), "exec: tricky path accepted")
+	_expect(not LauncherShortcut.is_valid_exec_path("relative/launcher"), "exec: relative rejected")
+	_expect(not LauncherShortcut.is_valid_exec_path("/opt/a\nb"), "exec: newline rejected")
+	var entry: String = LauncherShortcut.desktop_entry("/home/Ева Иванова/eva launcher.x86_64")
+	_expect(entry.begins_with("[Desktop Entry]\n"), "desktop: group header first")
+	_expect(
+		entry.contains("\nExec=\"/home/Ева Иванова/eva launcher.x86_64\"\n"),
+		"desktop: Exec points to the launcher",
+	)
+	_expect(entry.contains("\nIcon=eva-creator\n"), "desktop: themed icon name")
+	_expect(
+		entry.contains("\nStartupWMClass=Eva Creator Launcher\n"),
+		"desktop: StartupWMClass matches the launcher window",
+	)
+	var project_name: String = ProjectSettings.get_setting("application/config/name", "")
+	_expect(LauncherShortcut.WM_CLASS == project_name, "desktop: WM class is the project name")
+
+
+func _test_shortcut_data_home() -> void:
+	_expect(
+		LauncherShortcut.data_home("/home/Ева Иванова", "") == "/home/Ева Иванова/.local/share",
+		"data home: default under HOME",
+	)
+	_expect(
+		LauncherShortcut.data_home("/home/u", "/data/xdg dir/") == "/data/xdg dir",
+		"data home: absolute XDG_DATA_HOME wins",
+	)
+	_expect(
+		LauncherShortcut.data_home("/home/u", "relative/xdg") == "/home/u/.local/share",
+		"data home: relative XDG_DATA_HOME ignored",
+	)
+	_expect(LauncherShortcut.data_home("", "") == "", "data home: none without HOME")
+
+
+## Menu entry files under a HOME whose path has a space and Cyrillic letters, with and without
+## XDG_DATA_HOME; only the launcher's own files are written and removed.
+func _test_shortcut_files() -> void:
+	var saved_home: String = OS.get_environment("HOME")
+	var had_xdg: bool = OS.has_environment("XDG_DATA_HOME")
+	var saved_xdg: String = OS.get_environment("XDG_DATA_HOME")
+	var home: String = ProjectSettings.globalize_path(_tmp.path_join("Домашняя папка"))
+	var exec: String = home.path_join("Программы/Eva Creator/eva-creator-launcher.x86_64")
+	OS.set_environment("HOME", home)
+	OS.unset_environment("XDG_DATA_HOME")
+	var data_dir: String = LauncherShortcut.default_data_home()
+	_expect(data_dir == home.path_join(".local/share"), "shortcut: data dir from HOME")
+	var foreign: String = data_dir.path_join("applications/other-app.desktop")
+	_expect(LauncherFs.write_bytes(foreign, "x".to_utf8_buffer()), "shortcut: foreign entry")
+	_expect(LauncherShortcut.install(data_dir, exec).is_empty(), "shortcut: installed")
+	var desktop: String = data_dir.path_join("applications/eva-creator.desktop")
+	_expect(
+		FileAccess.get_file_as_string(desktop) == LauncherShortcut.desktop_entry(exec),
+		"shortcut: desktop entry written",
+	)
+	_expect(
+		_parse_exec(_desktop_value(desktop, "Exec")) == PackedStringArray([exec]),
+		"shortcut: Exec decodes to the launcher path",
+	)
+	for size: int in LauncherShortcut.ICON_SIZES:
+		var icon: String = data_dir.path_join(
+			"icons/hicolor/%dx%d/apps/eva-creator.png" % [size, size]
+		)
+		var image: Image = Image.load_from_file(icon)
+		_expect(
+			image != null and image.get_width() == size and image.get_height() == size,
+			"shortcut: %d px icon" % size,
+		)
+	_expect(not FileAccess.file_exists(desktop + ".tmp"), "shortcut: no temp file left")
+	_expect(
+		LauncherShortcut.refresh(data_dir, exec).is_empty()
+		and FileAccess.get_file_as_string(desktop) == LauncherShortcut.desktop_entry(exec),
+		"shortcut: refresh keeps an up-to-date entry",
+	)
+	var moved: String = home.path_join("Новая папка/eva-creator-launcher.x86_64")
+	_expect(LauncherShortcut.refresh(data_dir, moved).is_empty(), "shortcut: refresh after move")
+	_expect(
+		_parse_exec(_desktop_value(desktop, "Exec")) == PackedStringArray([moved]),
+		"shortcut: refresh updates Exec",
+	)
+	_expect(LauncherShortcut.remove(data_dir).is_empty(), "shortcut: removed")
+	_expect(not FileAccess.file_exists(desktop), "shortcut: desktop entry gone")
+	_expect(
+		not FileAccess.file_exists(LauncherShortcut.icon_path(data_dir, 48)),
+		"shortcut: icons gone",
+	)
+	_expect(FileAccess.file_exists(foreign), "shortcut: foreign entry untouched")
+	_expect(
+		LauncherShortcut.refresh(data_dir, exec).is_empty() and not FileAccess.file_exists(desktop),
+		"shortcut: refresh does not recreate a removed entry",
+	)
+
+	var xdg: String = home.path_join("данные XDG")
+	OS.set_environment("XDG_DATA_HOME", xdg)
+	_expect(LauncherShortcut.default_data_home() == xdg, "shortcut: XDG_DATA_HOME respected")
+	_expect(LauncherShortcut.install(xdg, exec).is_empty(), "shortcut: installed into XDG dir")
+	_expect(
+		FileAccess.file_exists(xdg.path_join("applications/eva-creator.desktop")),
+		"shortcut: XDG desktop entry",
+	)
+	_expect(LauncherShortcut.remove(xdg).is_empty(), "shortcut: XDG entry removed")
+	_expect(
+		not LauncherShortcut.install(xdg, "relative/path").is_empty(),
+		"shortcut: invalid Exec rejected",
+	)
+	_expect(
+		not FileAccess.file_exists(xdg.path_join("applications/eva-creator.desktop")),
+		"shortcut: nothing written for invalid Exec",
+	)
+
+	OS.set_environment("HOME", saved_home)
+	if had_xdg:
+		OS.set_environment("XDG_DATA_HOME", saved_xdg)
+	else:
+		OS.unset_environment("XDG_DATA_HOME")
+
+
+func _desktop_value(path: String, key: String) -> String:
+	for line: String in FileAccess.get_file_as_string(path).split("\n"):
+		if line.begins_with(key + "="):
+			return line.trim_prefix(key + "=")
+	return ""
 
 
 func _make_install(base: String, tag: String, full: bool) -> void:

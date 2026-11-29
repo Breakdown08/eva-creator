@@ -6,6 +6,8 @@ const SCHEMA_VERSION: int = 1
 
 var channel: String = LauncherConfig.CHANNEL_STABLE
 var close_on_launch: bool = true
+## Keep the Linux application-menu entry (LauncherShortcut) installed.
+var desktop_shortcut: bool = true
 var current: InstalledVersion = null
 var previous: InstalledVersion = null
 ## True only when the state was read completely from a valid primary state.json. A state from
@@ -64,6 +66,7 @@ static func _parse_file(path: String) -> LauncherState:
 	if stored_channel == LauncherConfig.CHANNEL_DEV:
 		state.channel = LauncherConfig.CHANNEL_DEV
 	state.close_on_launch = LauncherJson.get_bool(dict, "close_on_launch", true)
+	state.desktop_shortcut = LauncherJson.get_bool(dict, "desktop_shortcut", true)
 	var current_dict: Dictionary = LauncherJson.get_dict(dict, "current")
 	if not current_dict.is_empty():
 		state.current = InstalledVersion.from_dict(current_dict)
@@ -93,6 +96,7 @@ func to_dict() -> Dictionary:
 		"schema_version": SCHEMA_VERSION,
 		"channel": channel,
 		"close_on_launch": close_on_launch,
+		"desktop_shortcut": desktop_shortcut,
 		"current": current.to_dict() if current != null else null,
 		"previous": previous.to_dict() if previous != null else null,
 	}

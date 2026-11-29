@@ -16,6 +16,10 @@ const NO_NOTES_TEXT: String = "Описание изменений отсутс�
 @export var auto_check_on_ready: bool = true
 ## Root for state.json and versions/ (tests point it to a temporary directory).
 @export var base_dir: String = "user://"
+## Data directory for the application-menu entry; empty means $XDG_DATA_HOME or ~/.local/share.
+@export var shortcut_data_dir: String = ""
+## Exec target of the menu entry; empty means this launcher binary (exported builds only).
+@export var shortcut_exec_path: String = ""
 
 var state: LauncherState = null
 var latest: ReleaseInfo = null
@@ -34,6 +38,7 @@ var install_button: Button = null
 var rollback_button: Button = null
 var refresh_button: Button = null
 var close_check: CheckBox = null
+var shortcut_check: CheckBox = null
 
 var _installer: LauncherInstaller = null
 var _releases: Array[ReleaseInfo] = []
@@ -53,7 +58,11 @@ func _ready() -> void:
 	var startup_message: String = _load_state()
 	channel_check.set_pressed_no_signal(state.channel == LauncherConfig.CHANNEL_DEV)
 	close_check.set_pressed_no_signal(state.close_on_launch)
+	shortcut_check.set_pressed_no_signal(state.desktop_shortcut)
+	shortcut_check.visible = shortcuts_supported()
 	_refresh_view()
+	if startup_message.is_empty() and shortcuts_supported() and state.desktop_shortcut:
+		startup_message = LauncherShortcut.refresh(_shortcut_dir(), _shortcut_exec())
 	if not startup_message.is_empty():
 		_set_status(startup_message, COLOR_ERROR)
 	if auto_check_on_ready:
@@ -169,7 +178,43 @@ func install_latest() -> void:
 		return
 	latest_meta = outcome.meta
 	_refresh_view()
+	var shortcut_error: String = sync_shortcut()
+	if not shortcut_error.is_empty():
+		_set_status(
+			"Версия %s установлена. %s" % [outcome.entry.display_name(), shortcut_error],
+			COLOR_ERROR,
+		)
+		return
 	_set_status("Версия %s установлена. Можно запускать." % outcome.entry.display_name(), COLOR_OK)
+
+
+## Installs or updates the application-menu entry when it is enabled and a version is installed.
+## Returns "" or a user-facing error.
+func sync_shortcut() -> String:
+	if not shortcuts_supported() or not state.desktop_shortcut or state.current == null:
+		return ""
+	return LauncherShortcut.install(_shortcut_dir(), _shortcut_exec())
+
+
+## The menu entry needs Linux, a data directory and the launcher's own binary as Exec target (a
+## launcher started from the Godot editor has none).
+func shortcuts_supported() -> bool:
+	return (
+		_installer.platform == LauncherConfig.PLATFORM_LINUX
+		and not _shortcut_dir().is_empty() and not _shortcut_exec().is_empty()
+	)
+
+
+func _shortcut_dir() -> String:
+	if not shortcut_data_dir.is_empty():
+		return shortcut_data_dir
+	return LauncherShortcut.default_data_home()
+
+
+func _shortcut_exec() -> String:
+	if not shortcut_exec_path.is_empty():
+		return shortcut_exec_path
+	return OS.get_executable_path() if OS.has_feature("template") else ""
 
 
 func rollback() -> void:
@@ -278,6 +323,28 @@ func _on_channel_toggled(pressed: bool) -> void:
 func _on_close_toggled(pressed: bool) -> void:
 	state.close_on_launch = pressed
 	_save_settings()
+
+
+func _on_shortcut_toggled(pressed: bool) -> void:
+	state.desktop_shortcut = pressed
+	if state.save_to(_installer.state_path()) != OK:
+		_set_status("Не удалось сохранить настройки лаунчера.", COLOR_ERROR)
+		return
+	if not pressed:
+		var remove_error: String = LauncherShortcut.remove(_shortcut_dir())
+		if remove_error.is_empty():
+			_set_status("Ярлык удалён из меню приложений.", COLOR_OK)
+		else:
+			_set_status(remove_error, COLOR_ERROR)
+		return
+	if state.current == null:
+		_set_status("Ярлык появится в меню приложений после установки редактора.", COLOR_MUTED)
+		return
+	var install_error: String = sync_shortcut()
+	if install_error.is_empty():
+		_set_status("Ярлык добавлен в меню приложений.", COLOR_OK)
+	else:
+		_set_status(install_error, COLOR_ERROR)
 
 
 func _on_open_releases_page() -> void:
@@ -423,6 +490,13 @@ func _build_ui() -> void:
 	close_check.focus_mode = Control.FOCUS_NONE
 	var _c7: int = close_check.toggled.connect(_on_close_toggled)
 	column.add_child(close_check)
+
+	shortcut_check = CheckBox.new()
+	shortcut_check.name = "ShortcutCheck"
+	shortcut_check.text = "Создать ярлык в меню приложений"
+	shortcut_check.focus_mode = Control.FOCUS_NONE
+	var _c8: int = shortcut_check.toggled.connect(_on_shortcut_toggled)
+	column.add_child(shortcut_check)
 
 
 func _add_label(parent: Control, node_name: String) -> Label:
