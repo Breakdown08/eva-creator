@@ -2,7 +2,7 @@ class_name ScenarioExporter
 extends RefCounted
 
 const GENERATOR_NAME: String = "eva-creator"
-const GENERATOR_VERSION: String = "0.1.1"
+const GENERATOR_VERSION: String = "0.2.0"
 
 
 static func export_to_dir(project: StoryProject, output_dir: String) -> Dictionary:
