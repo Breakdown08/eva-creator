@@ -8,34 +8,38 @@ var channel: String = LauncherConfig.CHANNEL_STABLE
 var close_on_launch: bool = true
 var current: InstalledVersion = null
 var previous: InstalledVersion = null
-## True when the state comes from a valid file or was produced by this session (install,
-## rollback). Version directories are pruned only for a trusted state with a current version.
+## True only when the state was read completely from a valid primary state.json. A state from
+## state.json.bak, a partly invalid file or a recovery is never trusted: the launcher deletes a
+## version directory only when a trusted state drops it during an install.
 var trusted: bool = false
-## state.json existed but neither it nor state.json.bak could be parsed.
+## state.json existed but could not be used as is (unreadable, empty or with invalid entries).
 var load_failed: bool = false
+## Set by _parse_file() when an entry was dropped or promoted.
+var partial: bool = false
 
 
 static func backup_path(path: String) -> String:
 	return path + ".bak"
 
 
-## Loads state.json, falling back to state.json.bak. Never throws away information silently:
-## a broken file yields an untrusted empty state with `load_failed` set.
+## Loads state.json, falling back to state.json.bak for settings. Only a complete, valid primary
+## file is trusted; anything else must be reconciled with the disk (LauncherInstaller.recover_state).
 static func load_from(path: String) -> LauncherState:
 	var primary: LauncherState = _parse_file(path)
-	if primary != null:
+	if primary != null and not primary.partial:
 		primary.trusted = true
 		return primary
 	var exists: bool = FileAccess.file_exists(path)
 	if exists:
 		push_warning("Launcher state is corrupted: %s" % path)
-	var backup: LauncherState = _parse_file(backup_path(path))
-	if backup != null:
-		backup.trusted = true
-		return backup
-	var fresh: LauncherState = LauncherState.new()
-	fresh.load_failed = exists
-	return fresh
+	var state: LauncherState = primary
+	if state == null:
+		state = _parse_file(backup_path(path))
+	if state == null:
+		state = LauncherState.new()
+	state.trusted = false
+	state.load_failed = exists
+	return state
 
 
 static func _parse_file(path: String) -> LauncherState:
@@ -57,19 +61,23 @@ static func _parse_file(path: String) -> LauncherState:
 	var current_dict: Dictionary = LauncherJson.get_dict(dict, "current")
 	if not current_dict.is_empty():
 		state.current = InstalledVersion.from_dict(current_dict)
+		state.partial = state.partial or state.current == null
 	var previous_dict: Dictionary = LauncherJson.get_dict(dict, "previous")
 	if not previous_dict.is_empty():
 		state.previous = InstalledVersion.from_dict(previous_dict)
-	if state.current == null:
+		state.partial = state.partial or state.previous == null
+	if state.current == null and state.previous != null:
 		state.current = state.previous
 		state.previous = null
+		state.partial = true
 	if state.previous != null and state.previous.tag == state.current.tag:
 		state.previous = null
+		state.partial = true
 	return state
 
 
 func can_prune() -> bool:
-	return trusted and current != null
+	return trusted
 
 
 func to_dict() -> Dictionary:
@@ -82,8 +90,8 @@ func to_dict() -> Dictionary:
 	}
 
 
-## Atomic write: state.json.tmp is written and re-read, the previous valid state.json is kept
-## as state.json.bak, then the temp file replaces state.json.
+## Atomic write: state.json.tmp is written and re-read, replaces state.json, and the new verified
+## file is then copied to state.json.bak (the backup never lags behind the primary file).
 func save_to(path: String) -> Error:
 	var tmp_path: String = path + ".tmp"
 	var file: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
@@ -93,9 +101,10 @@ func save_to(path: String) -> Error:
 	file.close()
 	if not stored or _parse_file(tmp_path) == null:
 		return ERR_FILE_CANT_WRITE
-	if _parse_file(path) != null and DirAccess.copy_absolute(path, backup_path(path)) != OK:
+	var err: Error = DirAccess.rename_absolute(tmp_path, path)
+	if err == OK and DirAccess.copy_absolute(path, backup_path(path)) != OK:
 		push_warning("Could not back up launcher state: %s" % path)
-	return DirAccess.rename_absolute(tmp_path, path)
+	return err
 
 
 ## Makes `entry` the current version, keeps the old current as previous.
@@ -109,7 +118,6 @@ func record_install(entry: InstalledVersion) -> PackedStringArray:
 	elif previous != null and previous.tag == entry.tag:
 		previous = null
 	current = entry
-	trusted = true
 	return removed
 
 
@@ -124,7 +132,6 @@ func rollback() -> bool:
 	var newer: InstalledVersion = current
 	current = previous
 	previous = newer
-	trusted = true
 	return true
 
 

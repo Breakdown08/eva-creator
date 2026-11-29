@@ -68,15 +68,17 @@ func _load_state() -> String:
 	var path: String = _installer.state_path()
 	state = LauncherState.load_from(path)
 	var message: String = ""
-	if state.load_failed:
-		if DirAccess.copy_absolute(path, path + ".corrupted") != OK:
-			push_warning("Could not keep a copy of the corrupted state: %s" % path)
-		message = "Настройки лаунчера были повреждены и сброшены."
-	if _installer.recover_state(state):
-		message = "Настройки лаунчера восстановлены по установленным версиям."
+	if state.load_failed and DirAccess.copy_absolute(path, path + ".corrupted") != OK:
+		push_warning("Could not keep a copy of the corrupted state: %s" % path)
+	var changed: bool = _installer.recover_state(state)
+	if state.load_failed or changed:
+		if state.current != null:
+			message = "Настройки лаунчера были повреждены и восстановлены по установленным версиям."
+		else:
+			message = "Настройки лаунчера были повреждены и сброшены."
 		if state.save_to(path) != OK:
 			message = "Не удалось сохранить настройки лаунчера."
-	_installer.prune_versions(state)
+	_installer.clean_temp_dirs()
 	return message
 
 

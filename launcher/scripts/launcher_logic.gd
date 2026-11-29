@@ -249,21 +249,6 @@ static func is_safe_relative_path(path: String) -> bool:
 			return false
 	return true
 
-
-## Version directories that are no longer referenced by the state (temporary dirs excluded).
-static func stale_version_dirs(
-	existing: PackedStringArray,
-	state: LauncherState,
-) -> PackedStringArray:
-	var keep: PackedStringArray = state.referenced_tags()
-	var stale: PackedStringArray = PackedStringArray()
-	for dir_name: String in existing:
-		if dir_name.begins_with("."):
-			continue
-		if not keep.has(dir_name):
-			var _added: bool = stale.append(dir_name)
-	return stale
-
 # --- Checksums ------------------------------------------------------------------------------
 
 

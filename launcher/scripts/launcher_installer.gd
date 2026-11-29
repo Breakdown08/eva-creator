@@ -108,7 +108,7 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 		asset.is_empty() or not release.has_asset(asset)
 		or not LauncherLogic.is_safe_relative_path(asset)
 	):
-		return InstallOutcome.failed("В релизе нет сборки для этой системы.")
+		return InstallOutcome.failed("Для этой платформы сборки нет.")
 	var expected: String = sums.get(asset, "")
 	if expected.is_empty():
 		return InstallOutcome.failed("Для файла %s нет контрольной суммы." % asset)
@@ -157,9 +157,7 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 		placed.entry.launch_file,
 		meta.godot_version,
 	)
-	var _dropped: PackedStringArray = state.record_install(entry)
-	prune_versions(state)
-	if state.save_to(state_path()) != OK:
+	if commit_install(state, entry) != OK:
 		return InstallOutcome.failed(
 			"Версия установлена, но не удалось сохранить настройки лаунчера."
 		)
@@ -171,28 +169,37 @@ func install(release: ReleaseInfo, state: LauncherState) -> InstallOutcome:
 	return outcome
 
 
-## Removes leftovers of interrupted installs (.download, .staging-*, .old-*) and, only for a
-## trusted state, version directories it no longer references (keeps current + previous).
-## A failed removal (e.g. a file locked by a running editor on Windows) is retried next start.
-func prune_versions(state: LauncherState) -> void:
+## Records a verified install in the state, saves it and deletes the version it displaced, but
+## only when the state is trusted (the invariant: never delete a directory a trusted state did
+## not reference).
+func commit_install(state: LauncherState, entry: InstalledVersion) -> Error:
+	var dropped: PackedStringArray = state.record_install(entry)
+	clean_temp_dirs()
+	if state.can_prune():
+		for tag: String in dropped:
+			if not state.referenced_tags().has(tag) and not _remove(version_dir(tag)):
+				push_warning("Old version will stay on disk: %s" % tag)
+	return state.save_to(state_path())
+
+
+## Removes leftovers of interrupted installs (.download, .staging-*, .old-*). Version directories
+## are never removed here; a failed removal (locked file on Windows) is retried next start.
+func clean_temp_dirs() -> void:
 	var root: String = versions_dir()
 	if not DirAccess.dir_exists_absolute(root):
 		return
 	for dir_name: String in LauncherFs.list_dirs(root):
 		if dir_name.begins_with(".") and not _remove(root.path_join(dir_name)):
 			push_warning("Could not remove temporary directory: %s" % dir_name)
-	if not state.can_prune():
-		return
-	for tag: String in LauncherLogic.stale_version_dirs(LauncherFs.list_dirs(root), state):
-		if not _remove(root.path_join(tag)):
-			push_warning("Could not remove old version directory: %s" % tag)
 
 
-## Rebuilds current/previous from user://versions/ when the state lost them (corrupted or
-## deleted state.json). Valid directories are never deleted here. Returns true if recovered.
+## Reconciles an untrusted state (from state.json.bak, a partly invalid or missing state.json)
+## with the versions actually on disk: the newest installed version becomes current, the next
+## one previous. Nothing is deleted. Returns true when current/previous changed.
 func recover_state(state: LauncherState) -> bool:
-	if state.current != null:
+	if state.trusted:
 		return false
+	var before: String = ",".join(state.referenced_tags())
 	var found: Array[InstalledVersion] = []
 	for tag: String in LauncherFs.list_dirs(versions_dir()):
 		if tag.begins_with(".") or not LauncherLogic.is_safe_relative_path(tag):
@@ -200,16 +207,22 @@ func recover_state(state: LauncherState) -> bool:
 		var entry: InstalledVersion = detect_install(tag)
 		if entry != null:
 			found.append(entry)
-	if found.is_empty():
-		return false
 	found.sort_custom(
 		func(a: InstalledVersion, b: InstalledVersion) -> bool:
 			return LauncherLogic.compare_versions(a.tag, b.tag) > 0,
 	)
-	state.current = found[0]
-	state.previous = found[1] if found.size() > 1 else null
-	state.trusted = false
-	return true
+	state.current = _merge_entry(found[0], state) if found.size() > 0 else null
+	state.previous = _merge_entry(found[1], state) if found.size() > 1 else null
+	return ",".join(state.referenced_tags()) != before
+
+
+## Keeps metadata (engine version) known from the state for a version detected on disk.
+func _merge_entry(detected: InstalledVersion, state: LauncherState) -> InstalledVersion:
+	for known: InstalledVersion in [state.current, state.previous]:
+		if known != null and known.tag == detected.tag and known.kind == detected.kind:
+			detected.godot_version = known.godot_version
+			detected.version = known.version
+	return detected
 
 
 ## Recognises an installed version directory: runner + eva-creator.pck, or a full build.
@@ -280,7 +293,7 @@ func _remove(path: String) -> bool:
 
 ## Moves the verified staging directory into place. An existing directory of the same version is
 ## first renamed aside (fails cleanly if a running editor locks it on Windows) and deleted only
-## after the swap; if that delete fails, prune_versions() retries on the next start.
+## after the swap; if that delete fails, clean_temp_dirs() retries on the next start.
 func _swap_in(staging: String, final_dir: String) -> String:
 	var aside: String = ""
 	if (
