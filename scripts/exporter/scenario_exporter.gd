@@ -2,7 +2,7 @@ class_name ScenarioExporter
 extends RefCounted
 
 const GENERATOR_NAME: String = "eva-creator"
-const GENERATOR_VERSION: String = "0.1.0"
+const GENERATOR_VERSION: String = "0.1.1"
 
 
 static func export_to_dir(project: StoryProject, output_dir: String) -> Dictionary:
@@ -1059,7 +1059,7 @@ static func _parse_json_dict(text: String) -> Dictionary:
 
 static func _parse_csv(raw_text: String) -> Array[PackedStringArray]:
 \tvar text: String = raw_text
-\tif text.begins_with("\\ufeff"):
+\tif not text.is_empty() and text.unicode_at(0) == 0xFEFF:
 \t\ttext = text.substr(1)
 \tvar rows: Array[PackedStringArray] = []
 \tvar current_row: Array[String] = []

@@ -68,6 +68,8 @@ scenario/
 
 ## Running Automated Tests
 
+Before a release, also run `tests/verify_exported_pck.sh` (checks the CSV importer inside the exported build).
+
 ```bash
 # Headless boot check (0 parse errors, 0 warnings, 0 leaks)
 godot --headless --path . --quit

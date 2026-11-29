@@ -4,7 +4,7 @@ extends RefCounted
 
 static func parse_csv(raw_text: String) -> Array[PackedStringArray]:
 	var text: String = raw_text
-	if text.begins_with("\ufeff"):
+	if not text.is_empty() and text.unicode_at(0) == 0xFEFF:
 		text = text.substr(1)
 
 	var rows: Array[PackedStringArray] = []

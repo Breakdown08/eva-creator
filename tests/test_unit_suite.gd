@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_test_condition_parser_quotes()
 	_test_csv_importer_demo_story()
 	_test_csv_importer_flat_table_inference()
+	_test_csv_bom_handling()
 	_test_deterministic_export()
 	_test_export_stale_cleanup_and_empty_choice_id()
 
@@ -461,6 +462,27 @@ p2,prog,narrator,,progress >= 90,"Готово.","Done.","Done."
 	var issues: Array[Dictionary] = EvaGraphValidator.validate_project(proj)
 	var errs: int = EvaGraphValidator.count_by_severity(issues, EvaGraphValidator.SEVERITY_ERROR)
 	_expect(errs == 0, "Flat CSV: inferred graph validates with 0 errors (got %d)" % errs)
+
+
+func _test_csv_bom_handling() -> void:
+	var body: String = (
+		'"id","scene","speaker","emotion","condition","ru","en","notes"\n'
+		+ '"a1","s","narrator","","","Привет","Hi",""\n'
+	)
+	var plain_rows: Array[PackedStringArray] = EvaCsvUtil.parse_csv(body)
+	_expect(
+		plain_rows.size() == 2 and plain_rows[0][0] == "id",
+		"CSV: quoted header without BOM keeps first character",
+	)
+	var bom_rows: Array[PackedStringArray] = EvaCsvUtil.parse_csv(char(0xFEFF) + body)
+	_expect(bom_rows.size() == 2 and bom_rows[0][0] == "id", "CSV: leading BOM is stripped")
+	var unquoted_rows: Array[PackedStringArray] = EvaCsvUtil.parse_csv("id,ru\nx,y\n")
+	_expect(unquoted_rows[0][0] == "id", "CSV: unquoted header without BOM keeps first character")
+	_expect(CsvEpisodeImporter.import_from_csv_text(body) != null, "CSV: quoted file imports")
+	_expect(
+		CsvEpisodeImporter.import_from_csv_text(char(0xFEFF) + body) != null,
+		"CSV: BOM file imports",
+	)
 
 
 func _test_deterministic_export() -> void:
