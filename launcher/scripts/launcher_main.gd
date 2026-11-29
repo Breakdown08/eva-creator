@@ -38,6 +38,7 @@ var close_check: CheckBox = null
 var _installer: LauncherInstaller = null
 var _releases: Array[ReleaseInfo] = []
 var _busy: bool = false
+var _install_action: LauncherLogic.InstallAction = LauncherLogic.InstallAction.NONE
 var _checked: bool = false
 
 
@@ -49,15 +50,34 @@ func _ready() -> void:
 	add_child(_installer)
 	var _conn: int = _installer.progress_changed.connect(_on_progress_changed)
 	_build_ui()
-	state = LauncherState.load_from(_installer.state_path())
-	_installer.prune_versions(state, true)
+	var startup_message: String = _load_state()
 	channel_check.set_pressed_no_signal(state.channel == LauncherConfig.CHANNEL_DEV)
 	close_check.set_pressed_no_signal(state.close_on_launch)
 	_refresh_view()
+	if not startup_message.is_empty():
+		_set_status(startup_message, COLOR_ERROR)
 	if auto_check_on_ready:
 		check_updates()
-	else:
+	elif startup_message.is_empty():
 		_set_status("Нажмите «Проверить обновления».", COLOR_MUTED)
+
+
+## Loads state.json; if it lost the installed versions, rebuilds them from versions/ instead of
+## treating them as stale. Returns a user-facing note when something had to be repaired.
+func _load_state() -> String:
+	var path: String = _installer.state_path()
+	state = LauncherState.load_from(path)
+	var message: String = ""
+	if state.load_failed:
+		if DirAccess.copy_absolute(path, path + ".corrupted") != OK:
+			push_warning("Could not keep a copy of the corrupted state: %s" % path)
+		message = "Настройки лаунчера были повреждены и сброшены."
+	if _installer.recover_state(state):
+		message = "Настройки лаунчера восстановлены по установленным версиям."
+		if state.save_to(path) != OK:
+			message = "Не удалось сохранить настройки лаунчера."
+	_installer.prune_versions(state)
+	return message
 
 
 func _exit_tree() -> void:
@@ -115,7 +135,11 @@ func _select_latest(fetch_meta: bool) -> void:
 	if latest == null:
 		_set_status("В выбранном канале пока нет доступных версий.", COLOR_MUTED)
 		return
-	if state.current != null and state.current.tag == latest.tag:
+	var action: LauncherLogic.InstallAction = LauncherLogic.install_action(state.current, latest)
+	if (
+		action == LauncherLogic.InstallAction.REINSTALL
+		or action == LauncherLogic.InstallAction.NEWER_INSTALLED
+	):
 		_set_status("У вас последняя версия.", COLOR_OK)
 	else:
 		_set_status("Доступна версия %s." % latest.tag, COLOR_TEXT)
@@ -129,7 +153,7 @@ func _select_latest(fetch_meta: bool) -> void:
 
 
 func install_latest() -> void:
-	if _busy or latest == null:
+	if _busy or latest == null or install_button.disabled:
 		return
 	_set_busy(true)
 	progress_bar.value = 0.0
@@ -191,35 +215,35 @@ func _refresh_view() -> void:
 	else:
 		var suffix: String = " (тестовая)" if latest.prerelease else ""
 		latest_label.text = "Доступно: %s%s" % [latest.tag, suffix]
-		var notes: String = latest.body.strip_edges()
+		var notes: String = LauncherLogic.markdown_to_bbcode(latest.body)
 		notes_view.text = notes if not notes.is_empty() else NO_NOTES_TEXT
 
 	var has_update_notice: bool = LauncherLogic.is_launcher_update_available(latest_meta)
 	launcher_notice.visible = has_update_notice
 	if has_update_notice:
+		var asset: String = latest_meta.launcher_asset(_installer.platform)
+		var file_hint: String = " (файл %s)" % asset if not asset.is_empty() else ""
 		launcher_notice_label.text = (
-			"Вышел новый лаунчер %s (у вас %s). Скачайте его со страницы релиза."
-			% [latest_meta.launcher_version, LauncherConfig.LAUNCHER_VERSION]
+			"Вышел новый лаунчер %s (у вас %s). Скачайте его со страницы релиза%s."
+			% [latest_meta.launcher_version, LauncherConfig.LAUNCHER_VERSION, file_hint]
 		)
 
-	if latest == null:
-		install_button.text = "Установить"
-	elif state.current == null:
-		install_button.text = "Установить %s" % latest.tag
-	elif state.current.tag == latest.tag:
-		install_button.text = "Переустановить"
-	else:
-		install_button.text = "Обновить до %s" % latest.tag
-
+	_install_action = LauncherLogic.install_action(state.current, latest)
+	install_button.text = LauncherLogic.install_button_text(
+		_install_action,
+		latest.tag if latest != null else "",
+	)
 	rollback_button.visible = state.can_rollback()
-	if state.can_rollback():
-		rollback_button.text = "Откатить на %s" % state.previous.display_name()
+	rollback_button.text = LauncherLogic.rollback_button_text(state)
 	_update_buttons()
 
 
 func _update_buttons() -> void:
 	launch_button.disabled = _busy or state.current == null
-	install_button.disabled = _busy or latest == null
+	install_button.disabled = (
+		_busy or _install_action == LauncherLogic.InstallAction.NONE
+		or _install_action == LauncherLogic.InstallAction.NEWER_INSTALLED
+	)
 	rollback_button.disabled = _busy
 	refresh_button.disabled = _busy
 	channel_check.disabled = _busy
@@ -305,19 +329,25 @@ func _build_ui() -> void:
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(background)
 
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
 	var margin: MarginContainer = MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 24)
-	add_child(margin)
+		margin.add_theme_constant_override(side, 20)
+	scroll.add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 10)
 	margin.add_child(column)
 
 	var title: Label = Label.new()
 	title.text = "Eva Creator"
-	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_font_size_override("font_size", 30)
 	column.add_child(title)
 	var subtitle: Label = Label.new()
 	subtitle.text = "Лаунчер %s — установка и обновление редактора" % LauncherConfig.LAUNCHER_VERSION
@@ -340,11 +370,11 @@ func _build_ui() -> void:
 	column.add_child(notes_title)
 	notes_view = RichTextLabel.new()
 	notes_view.name = "NotesView"
-	notes_view.bbcode_enabled = false
+	notes_view.bbcode_enabled = true
 	notes_view.selection_enabled = true
 	notes_view.focus_mode = Control.FOCUS_NONE
 	notes_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	notes_view.custom_minimum_size = Vector2(0.0, 120.0)
+	notes_view.custom_minimum_size = Vector2(0.0, 110.0)
 	column.add_child(notes_view)
 
 	launcher_notice = HBoxContainer.new()
@@ -369,8 +399,10 @@ func _build_ui() -> void:
 	progress_bar.visible = false
 	column.add_child(progress_bar)
 
-	var buttons: HBoxContainer = HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
+	var buttons: HFlowContainer = HFlowContainer.new()
+	buttons.name = "Buttons"
+	buttons.add_theme_constant_override("h_separation", 12)
+	buttons.add_theme_constant_override("v_separation", 12)
 	column.add_child(buttons)
 	launch_button = _add_button(buttons, "LaunchButton", "Запустить")
 	launch_button.add_theme_stylebox_override("normal", _box(COLOR_ACCENT))

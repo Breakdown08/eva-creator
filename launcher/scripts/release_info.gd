@@ -3,7 +3,6 @@ extends RefCounted
 ## One GitHub release as returned by the Releases API.
 
 var tag: String = ""
-var title: String = ""
 var body: String = ""
 var prerelease: bool = false
 var draft: bool = false
@@ -16,7 +15,6 @@ var assets: Dictionary[String, String] = { }
 static func from_api_dict(data: Dictionary) -> ReleaseInfo:
 	var info: ReleaseInfo = ReleaseInfo.new()
 	info.tag = LauncherJson.get_str(data, "tag_name")
-	info.title = LauncherJson.get_str(data, "name")
 	info.body = LauncherJson.get_str(data, "body")
 	info.prerelease = LauncherJson.get_bool(data, "prerelease")
 	info.draft = LauncherJson.get_bool(data, "draft")

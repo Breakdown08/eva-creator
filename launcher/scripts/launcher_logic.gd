@@ -2,6 +2,14 @@ class_name LauncherLogic
 extends RefCounted
 ## Pure, network-free launcher decisions. Covered by tests/test_launcher_logic.gd.
 
+enum InstallAction {
+	NONE,
+	INSTALL,
+	UPDATE,
+	REINSTALL,
+	NEWER_INSTALLED,
+}
+
 const BOM_CODE: int = 0xFEFF
 const SHA256_HEX_LENGTH: int = 64
 const RUNNER_BASENAME: String = "eva-creator"
@@ -56,13 +64,6 @@ static func select_latest(releases: Array[ReleaseInfo], channel: String) -> Rele
 		if cmp > 0 or (cmp == 0 and info.published_at > best.published_at):
 			best = info
 	return best
-
-
-static func find_release(releases: Array[ReleaseInfo], tag: String) -> ReleaseInfo:
-	for info: ReleaseInfo in releases:
-		if info.tag == tag:
-			return info
-	return null
 
 # --- Versions -------------------------------------------------------------------------------
 
@@ -142,6 +143,84 @@ static func is_launcher_update_available(meta: ReleaseMeta) -> bool:
 	if meta == null or meta.launcher_version.is_empty():
 		return false
 	return compare_versions(meta.launcher_version, LauncherConfig.LAUNCHER_VERSION) > 0
+
+# --- Labels ---------------------------------------------------------------------------------
+
+
+## What the install button offers. A downgrade is never presented as an update.
+static func install_action(current: InstalledVersion, latest: ReleaseInfo) -> InstallAction:
+	if latest == null:
+		return InstallAction.NONE
+	if current == null:
+		return InstallAction.INSTALL
+	var cmp: int = compare_versions(current.tag, latest.tag)
+	if current.tag == latest.tag or cmp == 0:
+		return InstallAction.REINSTALL
+	return InstallAction.NEWER_INSTALLED if cmp > 0 else InstallAction.UPDATE
+
+
+static func install_button_text(action: InstallAction, latest_tag: String) -> String:
+	match action:
+		InstallAction.INSTALL:
+			return "Установить %s" % latest_tag
+		InstallAction.UPDATE:
+			return "Обновить до %s" % latest_tag
+		InstallAction.REINSTALL:
+			return "Переустановить"
+		InstallAction.NEWER_INSTALLED:
+			return "Установлена новейшая версия"
+		_:
+			return "Установить"
+
+
+## "Вернуться на" when the other kept version is newer, "Откатить на" when it is older.
+static func rollback_button_text(state: LauncherState) -> String:
+	if not state.can_rollback():
+		return ""
+	var verb: String = "Откатить на"
+	if compare_versions(state.previous.tag, state.current.tag) > 0:
+		verb = "Вернуться на"
+	return "%s %s" % [verb, state.previous.display_name()]
+
+
+## Minimal Markdown -> BBCode for release notes: headings, bold, italics, inline code, lists,
+## links (text kept). Any BBCode in the source is escaped first.
+static func markdown_to_bbcode(markdown: String) -> String:
+	var bold: RegEx = RegEx.create_from_string("\\*\\*(.+?)\\*\\*|__(.+?)__")
+	var italic: RegEx = RegEx.create_from_string("(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])")
+	var code: RegEx = RegEx.create_from_string("`([^`]+)`")
+	var link: RegEx = RegEx.create_from_string("\\[lb\\](.+?)\\[rb\\]\\(([^)\\s]+)\\)")
+	var heading: RegEx = RegEx.create_from_string("^(#{1,6})\\s+(.*)$")
+	var bullet: RegEx = RegEx.create_from_string("^(\\s*)[-*+]\\s+(.*)$")
+	var code_mark: String = String.chr(1)
+	var open_mark: String = String.chr(2)
+	var lines: PackedStringArray = PackedStringArray()
+	for raw_line: String in strip_bom(markdown).replace("\r", "").split("\n"):
+		var line: String = raw_line.replace("[", open_mark).replace("]", "[rb]").replace(
+			open_mark,
+			"[lb]",
+		)
+		line = link.sub(line, "$1", true)
+		var codes: PackedStringArray = PackedStringArray()
+		for found: RegExMatch in code.search_all(line):
+			var _kept: bool = codes.append(found.get_string(1))
+		line = code.sub(line, code_mark, true)
+		line = bold.sub(line, "[b]$1$2[/b]", true)
+		line = italic.sub(line, "[i]$1[/i]", true)
+		for kept: String in codes:
+			var at: int = line.find(code_mark)
+			if at >= 0:
+				line = line.substr(0, at) + "[code]%s[/code]" % kept + line.substr(at + 1)
+		var heading_match: RegExMatch = heading.search(line)
+		var bullet_match: RegExMatch = bullet.search(line)
+		if heading_match != null:
+			var size: int = 26 if heading_match.get_string(1).length() <= 2 else 22
+			line = "[font_size=%d][b]%s[/b][/font_size]" % [size, heading_match.get_string(2)]
+		elif bullet_match != null:
+			var depth: int = floori(bullet_match.get_string(1).length() / 2.0)
+			line = "%s• %s" % ["    ".repeat(depth), bullet_match.get_string(2)]
+		var _added: bool = lines.append(line)
+	return "\n".join(lines).strip_edges()
 
 # --- Install decisions ----------------------------------------------------------------------
 

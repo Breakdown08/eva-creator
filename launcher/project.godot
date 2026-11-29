@@ -32,7 +32,7 @@ gdscript/warnings/return_value_discarded=2
 [display]
 
 window/size/viewport_width=960
-window/size/viewport_height=760
+window/size/viewport_height=640
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
