@@ -51,10 +51,11 @@ for _ in $(seq 50); do curl -sf "http://127.0.0.1:$PORT/releases.json" >/dev/nul
 
 fail=0
 for mode in "" "--force-full"; do
-	out="$("$GODOT" --headless --path "$ROOT/launcher" --script res://tests/live_github_check.gd -- \
+	out="$(cd "$TMP" && timeout 300 "$GODOT" --headless --main-pack "$LPCK" \
+		--script "$ROOT/launcher/tests/live_github_check.gd" -- \
 		"--api=http://127.0.0.1:$PORT/releases.json" "--tag=$TAG" "--runner=$RUNNER" $mode 2>&1 || true)"
 	if grep -q "LIVE GITHUB CHECK PASSED" <<<"$out"; then
-		echo "PASS  install + boot ${mode:-(pck-only)}"
+		echo "PASS  shipped launcher pck: install + boot ${mode:-(pck-only)}"
 	else
 		echo "FAIL  install + boot ${mode:-(pck-only)}"
 		grep -E "FAIL|ERROR" <<<"$out" | head -10
